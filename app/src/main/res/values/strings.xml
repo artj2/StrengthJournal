@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App & Navigation -->
+    <string name="app_name">Strength Journal</string>
+    <string name="nav_workouts">Workouts</string>
+    <string name="nav_exercises">Exercises</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_navigate_back">Navigate back</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_workout_note">Workout note</string>
+    <string name="cd_exercise_note">Exercise note</string>
+    <string name="cd_sync">Synchronise</string>
+    <string name="cd_warning">Warning</string>
+    <string name="cd_open_history">Open exercise history</string>
+    <string name="cd_toggle_key_visibility">Toggle API key visibility</string>
+
+    <!-- Workouts Screen -->
+    <string name="action_synchronise">Synchronise</string>
+    <string name="syncing_in_progress">Syncing…</string>
+    <string name="search_workouts_placeholder">Search workouts or exercises</string>
+    <string name="filter_all_routines">All routines</string>
+    <string name="empty_no_api_key_title">Connect Garmin to get started</string>
+    <string name="empty_no_api_key_body">Add your Garmin Connect Personal API Key in Settings and pick a start date, then tap Synchronise to pull your strength workouts.</string>
+    <string name="action_open_settings">Open Settings</string>
+    <string name="empty_no_workouts_title">No workouts synced yet</string>
+    <string name="empty_no_workouts_body">Tap Synchronise to pull your strength training sessions from Garmin Connect.</string>
+    <string name="empty_no_matching_workouts_title">No matching workouts</string>
+    <string name="empty_no_matching_workouts_body">Try clearing your search or switching the routine filter.</string>
+    <string name="action_clear_filters">Clear filters</string>
+    <string name="workout_no_exercises">No active sets recorded</string>
+
+    <!-- Sync Status & Errors -->
+    <plurals name="sync_result_added">
+        <item quantity="one">Synced %1$d new workout</item>
+        <item quantity="other">Synced %1$d new workouts</item>
+    </plurals>
+    <string name="sync_result_up_to_date">Already up to date</string>
+    <string name="sync_result_none_in_range">No strength workouts found in selected range</string>
+    <string name="sync_error_no_api_key">Add your Garmin Personal API Key in Settings first.</string>
+    <string name="sync_error_key_expired">Your Garmin API key has expired or is invalid. Generate a new key in Garmin Connect and update it in Settings.</string>
+    <string name="sync_error_network">Could not reach Garmin Connect: %1$s</string>
+    <string name="sync_error_generic">Sync failed: %1$s</string>
+
+    <!-- API Key Expiry Banners -->
+    <plurals name="api_key_expiring_soon_banner">
+        <item quantity="one">Garmin API key expires in %1$d day — tap to update</item>
+        <item quantity="other">Garmin API key expires in %1$d days — tap to update</item>
+    </plurals>
+    <string name="api_key_expiring_today_banner">Garmin API key expires today — tap to update</string>
+    <string name="api_key_expired_banner">Garmin API key has expired — tap to update in Settings</string>
+
+    <!-- Workout Detail Screen -->
+    <string name="action_resync_workout">Re-sync from Garmin</string>
+    <string name="action_hide_workout">Hide workout</string>
+    <string name="resyncing_workout">Re-syncing workout…</string>
+    <string name="resync_success">Workout re-synced from Garmin</string>
+    <string name="resync_failed">Re-sync failed: %1$s</string>
+    <string name="workout_note_section_title">Workout note</string>
+    <string name="workout_note_add_prompt">Add a note for this workout…</string>
+    <string name="workout_note_dialog_title">Workout note</string>
+    <string name="workout_note_hint">e.g. Felt strong today, shoulder tight on press</string>
+    <string name="hide_workout_dialog_title">Hide this workout?</string>
+    <string name="hide_workout_dialog_body">It will be removed from your journal and will not reappear on future syncs. You can restore it anytime from Settings.</string>
+    <string name="action_hide">Hide</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_close">Close</string>
+    <string name="workout_hidden_snackbar">Workout hidden</string>
+    <string name="workout_not_found">Workout not found</string>
+    <string name="tap_for_history_hint">History</string>
+
+    <!-- Set & Formatting -->
+    <string name="set_number_format">Set %1$d</string>
+    <string name="reps_format">%1$d reps</string>
+    <string name="bodyweight_label">BW</string>
+    <string name="unit_kg">kg</string>
+    <string name="unit_lbs">lbs</string>
+    <string name="duration_seconds_format">%1$ds</string>
+    <string name="duration_minutes_seconds_format">%1$dm %2$ds</string>
+    <string name="workout_duration_minutes_format">%1$d min</string>
+    <string name="workout_duration_hours_minutes_format">%1$dh %2$dm</string>
+    <plurals name="set_count">
+        <item quantity="one">%1$d set</item>
+        <item quantity="other">%1$d sets</item>
+    </plurals>
+    <string name="default_routine_name">Strength Training</string>
+    <string name="unknown_exercise_name">Unnamed Exercise</string>
+
+    <!-- Exercise History Screen -->
+    <string name="exercise_history_subtitle">Exercise history</string>
+    <string name="exercise_note_section_title">Exercise note</string>
+    <string name="exercise_note_add_prompt">Add a note (e.g. increase +2.5kg next time)…</string>
+    <string name="exercise_note_dialog_title">Exercise note</string>
+    <string name="exercise_note_hint">e.g. Increase +2.5kg next time, keep elbows tucked</string>
+    <string name="current_workout_badge">This workout</string>
+    <string name="empty_exercise_history">No sessions recorded for this filter.</string>
+
+    <!-- Exercises Tab -->
+    <string name="search_exercises_placeholder">Search exercises</string>
+    <string name="empty_no_exercises_title">No exercises yet</string>
+    <string name="empty_no_exercises_body">Synchronise your Garmin workouts to populate your exercise directory.</string>
+    <string name="empty_no_matching_exercises_title">No matching exercises</string>
+    <string name="empty_no_matching_exercises_body">Try a different search term.</string>
+    <plurals name="exercise_session_count">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <string name="exercise_last_done_format">Last: %1$s</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_garmin_section">Garmin Connect</string>
+    <string name="settings_api_key_label">Personal API Key</string>
+    <string name="settings_api_key_not_set">Not configured</string>
+    <string name="settings_api_key_configured">Configured (%1$s)</string>
+    <plurals name="settings_api_key_expires_in">
+        <item quantity="one">Expires in %1$d day (%2$s)</item>
+        <item quantity="other">Expires in %1$d days (%2$s)</item>
+    </plurals>
+    <string name="settings_api_key_expires_today">Expires today (%1$s)</string>
+    <string name="settings_api_key_expired_on">Expired on %1$s</string>
+    <string name="action_set_api_key">Set key</string>
+    <string name="action_update_api_key">Update key</string>
+    <string name="action_remove_api_key">Remove</string>
+    <string name="action_test_connection">Test connection</string>
+    <string name="testing_connection">Testing…</string>
+    <string name="test_connection_success">Connected to Garmin Personal API</string>
+    <string name="test_connection_failed">Connection failed: %1$s</string>
+
+    <!-- API Key Dialog -->
+    <string name="api_key_dialog_title">Garmin Personal API Key</string>
+    <string name="api_key_dialog_helper">Generate a Personal API Key in Garmin Connect Web under Account Settings, paste it below, and select how long it stays active.</string>
+    <string name="api_key_input_label">Personal API Key</string>
+    <string name="api_key_duration_label">Key active duration</string>
+    <string name="api_key_duration_30_days">30 days</string>
+    <string name="api_key_duration_90_days">90 days</string>
+    <string name="api_key_duration_180_days">180 days</string>
+    <string name="api_key_duration_1_year">1 year</string>
+    <string name="api_key_calculated_expiry">Will expire on %1$s</string>
+    <string name="remove_api_key_dialog_title">Remove API key?</string>
+    <string name="remove_api_key_dialog_body">Your synced workouts and notes stay on this device, but Synchronise will not work until you add a new key.</string>
+
+    <!-- Sync Range Settings -->
+    <string name="settings_sync_range_section">Sync Start Date</string>
+    <string name="settings_sync_range_subtitle">Controls how far back Synchronise looks for strength workouts.</string>
+    <string name="sync_preset_12_months">12 months</string>
+    <string name="sync_preset_6_months">6 months</string>
+    <string name="sync_preset_1_month">1 month</string>
+    <string name="sync_preset_none">None</string>
+    <string name="sync_preset_custom">Custom date</string>
+    <string name="sync_range_from_date">Pulling workouts from %1$s</string>
+    <string name="sync_range_none_summary">Only new workouts from %1$s onward</string>
+    <string name="settings_last_synced">Last synced: %1$s</string>
+    <string name="settings_never_synced">Never synced</string>
+
+    <!-- Display Settings -->
+    <string name="settings_display_section">Display</string>
+    <string name="settings_weight_unit_label">Weight unit</string>
+
+    <!-- Hidden Workouts Settings -->
+    <string name="settings_hidden_workouts_section">Hidden Workouts</string>
+    <string name="settings_hidden_workouts_none">No hidden workouts</string>
+    <plurals name="settings_hidden_workouts_count">
+        <item quantity="one">%1$d hidden workout</item>
+        <item quantity="other">%1$d hidden workouts</item>
+    </plurals>
+    <string name="action_manage_hidden">Manage</string>
+    <string name="hidden_workouts_dialog_title">Hidden Workouts</string>
+    <string name="action_restore">Restore</string>
+    <string name="workout_restored_snackbar">Workout restored</string>
+    <string name="settings_version_footer">Version %1$s</string>
+</resources>

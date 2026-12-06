@@ -1,0 +1,74 @@
+package com.strengthjournal.app.domain.model
+
+data class WorkoutSummary(
+    val workoutId: Long,
+    val routineName: String,
+    val startTimeEpochMs: Long,
+    val durationSeconds: Double,
+    val exerciseNames: List<String>,
+    val hasNote: Boolean
+)
+
+data class ExerciseSetItem(
+    val id: Long,
+    val setOrder: Int,
+    val blockIndex: Int,
+    val exerciseKey: String,
+    val exerciseName: String,
+    val reps: Int?,
+    val weightGrams: Double?,
+    val durationSeconds: Double?
+)
+
+data class ExerciseBlock(
+    val blockIndex: Int,
+    val exerciseKey: String,
+    val exerciseName: String,
+    val sets: List<ExerciseSetItem>,
+    val hasExerciseNote: Boolean
+)
+
+data class WorkoutDetail(
+    val workoutId: Long,
+    val routineName: String,
+    val startTimeEpochMs: Long,
+    val durationSeconds: Double,
+    val noteText: String?,
+    val blocks: List<ExerciseBlock>
+)
+
+data class ExerciseHistorySession(
+    val workoutId: Long,
+    val routineName: String,
+    val startTimeEpochMs: Long,
+    val sets: List<ExerciseSetItem>
+)
+
+data class ExerciseDirectoryItem(
+    val exerciseKey: String,
+    val exerciseName: String,
+    val sessionCount: Int,
+    val lastPerformedEpochMs: Long,
+    val hasNote: Boolean
+)
+
+data class HiddenWorkoutItem(
+    val workoutId: Long,
+    val routineName: String,
+    val startTimeEpochMs: Long
+)
+
+data class UserPreferences(
+    val hasApiKey: Boolean,
+    val apiKeyMaskedPreview: String?,
+    val apiKeySetAtEpochMs: Long?,
+    val apiKeyDurationDays: Int?,
+    val apiKeyExpiresAtEpochMs: Long?,
+    val weightUnit: WeightUnit,
+    val syncRangePreset: SyncRangePreset,
+    val syncStartEpochMs: Long,
+    val lastSyncedEpochMs: Long?
+) {
+    val expiryState: ApiKeyExpiryState
+        get() = ApiKeyExpiryState.evaluate(hasApiKey, apiKeyExpiresAtEpochMs)
+}

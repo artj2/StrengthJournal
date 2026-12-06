@@ -1,0 +1,523 @@
+package com.strengthjournal.app.data.remote
+
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
+
+data class RemoteWorkoutSummary(
+    val activityId: Long,
+    val routineName: String,
+    val startTimeEpochMs: Long,
+    val durationSeconds: Double
+)
+
+data class RemoteExerciseSet(
+    val isRest: Boolean,
+    val category: String?,
+    val name: String?,
+    val reps: Int?,
+    val weightGrams: Double?,
+    val durationSeconds: Double?
+)
+
+sealed class GarminApiException(message: String, cause: Throwable? = null) : Exception(message, cause) {
+    class Unauthorized(message: String) : GarminApiException(message)
+    class Network(message: String, cause: Throwable? = null) : GarminApiException(message, cause)
+    class Server(val code: Int, message: String) : GarminApiException(message)
+}
+
+class GarminPersonalApiClient(
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build()
+) {
+    private data class CachedToken(
+        val apiKeyHash: Int,
+        val bearerToken: String,
+        val expiresAtEpochMs: Long
+    )
+
+    @Volatile
+    private var cachedToken: CachedToken? = null
+
+    fun invalidateCachedToken() {
+        cachedToken = null
+    }
+
+    suspend fun testConnection(apiKey: String) = withContext(Dispatchers.IO) {
+        invalidateCachedToken()
+        exchangeToken(apiKey)
+    }
+
+    suspend fun fetchStrengthActivitiesSince(
+        apiKey: String,
+        sinceEpochMs: Long,
+        defaultRoutineName: String
+    ): List<RemoteWorkoutSummary> = withContext(Dispatchers.IO) {
+        val results = ArrayList<RemoteWorkoutSummary>()
+        var start = 0
+        val pageSize = 20
+        val maxPages = 25
+
+        for (page in 0 until maxPages) {
+            val url = "$BASE_URL/activitylist-service/activities/search/activities" +
+                "?activityType=strength_training&start=$start&limit=$pageSize"
+            val body = executeAuthorizedGetString(apiKey, url)
+            val activitiesArray = parseActivitiesArray(body)
+            if (activitiesArray.length() == 0) break
+
+            var reachedBeforeStartDate = false
+            for (i in 0 until activitiesArray.length()) {
+                val obj = activitiesArray.optJSONObject(i) ?: continue
+                if (!isStrengthActivity(obj)) continue
+
+                val summary = parseActivitySummary(obj, defaultRoutineName) ?: continue
+                if (summary.startTimeEpochMs < sinceEpochMs) {
+                    reachedBeforeStartDate = true
+                    continue
+                }
+                results.add(summary)
+            }
+
+            if (reachedBeforeStartDate || activitiesArray.length() < pageSize) break
+            start += pageSize
+        }
+
+        results
+    }
+
+    suspend fun fetchActivitySummary(
+        apiKey: String,
+        activityId: Long,
+        defaultRoutineName: String
+    ): RemoteWorkoutSummary? = withContext(Dispatchers.IO) {
+        val url = "$BASE_URL/activity-service/activity/$activityId"
+        val body = executeAuthorizedGetString(apiKey, url)
+        val obj = runCatching { JSONObject(body) }.getOrNull() ?: return@withContext null
+        parseActivityDetailAsSummary(obj, activityId, defaultRoutineName)
+    }
+
+    suspend fun fetchExerciseSets(
+        apiKey: String,
+        activityId: Long
+    ): List<RemoteExerciseSet> = withContext(Dispatchers.IO) {
+        // 1. Primary: Garmin Connect /exerciseSets JSON endpoint
+        val setsEndpoint = "$BASE_URL/activity-service/activity/$activityId/exerciseSets"
+        val setsResponse = executeAuthorizedGetStringOrNull(apiKey, setsEndpoint)
+        if (!setsResponse.isNullOrBlank()) {
+            val parsed = parseExerciseSetsJson(setsResponse)
+            if (parsed.isNotEmpty()) return@withContext parsed
+        }
+
+        // 2. Secondary: Embedded exerciseSets inside /activity-service/activity/{id}
+        val detailEndpoint = "$BASE_URL/activity-service/activity/$activityId"
+        val detailResponse = executeAuthorizedGetStringOrNull(apiKey, detailEndpoint)
+        if (!detailResponse.isNullOrBlank()) {
+            val parsed = parseExerciseSetsJson(detailResponse)
+            if (parsed.isNotEmpty()) return@withContext parsed
+        }
+
+        // 3. Fallback: Raw .FIT (or zipped .FIT) download via /download-service/files/activity/{id}
+        val fitEndpoint = "$BASE_URL/download-service/files/activity/$activityId"
+        val fitBytes = executeAuthorizedGetBytesOrNull(apiKey, fitEndpoint)
+        if (fitBytes != null && fitBytes.isNotEmpty()) {
+            return@withContext FitStrengthParser.parseSetsFromActivityFile(fitBytes)
+        }
+
+        emptyList()
+    }
+
+    private fun getValidBearerToken(apiKey: String): String {
+        val now = System.currentTimeMillis()
+        val keyHash = apiKey.hashCode()
+        val current = cachedToken
+        if (current != null && current.apiKeyHash == keyHash && now < current.expiresAtEpochMs - 60_000L) {
+            return current.bearerToken
+        }
+        return exchangeToken(apiKey)
+    }
+
+    private fun exchangeToken(apiKey: String): String {
+        val request = Request.Builder()
+            .url("$BASE_URL/personalapitoken-service/personal-api/personal-api-key/token")
+            .header("Authorization", "ApiKey ${apiKey.trim()}")
+            .header("Accept", "application/json, text/plain")
+            .post("".toRequestBody(null))
+            .build()
+
+        val response = try {
+            httpClient.newCall(request).execute()
+        } catch (e: IOException) {
+            throw GarminApiException.Network(e.message ?: "Network error", e)
+        }
+
+        response.use { resp ->
+            val rawBody = resp.body?.string().orEmpty().trim()
+            if (resp.code == 401 || resp.code == 403) {
+                throw GarminApiException.Unauthorized("HTTP ${resp.code}")
+            }
+            if (!resp.isSuccessful) {
+                throw GarminApiException.Server(resp.code, "Token request failed (HTTP ${resp.code})")
+            }
+
+            val token = extractTokenString(rawBody)
+            if (token.isBlank()) {
+                throw GarminApiException.Server(resp.code, "Empty token returned by Garmin")
+            }
+
+            val expiryMs = extractJwtExpiryEpochMs(token)
+                ?: (System.currentTimeMillis() + TimeUnit.HOURS.toMillis(12))
+
+            cachedToken = CachedToken(
+                apiKeyHash = apiKey.hashCode(),
+                bearerToken = token,
+                expiresAtEpochMs = expiryMs
+            )
+            return token
+        }
+    }
+
+    private fun executeAuthorizedGetString(apiKey: String, url: String): String {
+        return executeAuthorized(apiKey, url) { bodyBytes ->
+            bodyBytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private fun executeAuthorizedGetStringOrNull(apiKey: String, url: String): String? {
+        return try {
+            executeAuthorizedGetString(apiKey, url)
+        } catch (e: GarminApiException.Server) {
+            if (e.code == 404 || e.code == 204) null else throw e
+        }
+    }
+
+    private fun executeAuthorizedGetBytesOrNull(apiKey: String, url: String): ByteArray? {
+        return try {
+            executeAuthorized(apiKey, url) { it }
+        } catch (e: GarminApiException.Server) {
+            if (e.code == 404 || e.code == 204) null else throw e
+        }
+    }
+
+    private fun <T> executeAuthorized(
+        apiKey: String,
+        url: String,
+        mapper: (ByteArray) -> T
+    ): T {
+        var token = getValidBearerToken(apiKey)
+        repeat(2) { attempt ->
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json, application/octet-stream")
+                .get()
+                .build()
+
+            val response = try {
+                httpClient.newCall(request).execute()
+            } catch (e: IOException) {
+                throw GarminApiException.Network(e.message ?: "Network error", e)
+            }
+
+            response.use { resp ->
+                if (resp.code == 401 && attempt == 0) {
+                    invalidateCachedToken()
+                    token = exchangeToken(apiKey)
+                    return@use
+                }
+                if (resp.code == 401 || resp.code == 403) {
+                    throw GarminApiException.Unauthorized("HTTP ${resp.code}")
+                }
+                if (!resp.isSuccessful) {
+                    throw GarminApiException.Server(resp.code, "HTTP ${resp.code}")
+                }
+                val bytes = resp.body?.bytes() ?: ByteArray(0)
+                return mapper(bytes)
+            }
+        }
+        throw GarminApiException.Unauthorized("Authentication failed")
+    }
+
+    private fun extractTokenString(rawBody: String): String {
+        if (rawBody.startsWith("{")) {
+            val json = runCatching { JSONObject(rawBody) }.getOrNull()
+            if (json != null) {
+                for (key in listOf("token", "access_token", "accessToken", "jwt")) {
+                    val value = json.optString(key, "").trim()
+                    if (value.isNotEmpty()) return value
+                }
+            }
+        }
+        return rawBody.trim().removeSurrounding("\"")
+    }
+
+    private fun extractJwtExpiryEpochMs(jwt: String): Long? {
+        return try {
+            val parts = jwt.split(".")
+            if (parts.size < 2) return null
+            val payloadBytes = Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            val payloadJson = JSONObject(String(payloadBytes, Charsets.UTF_8))
+            val expSeconds = payloadJson.optLong("exp", -1L)
+            if (expSeconds > 0L) expSeconds * 1000L else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseActivitiesArray(rawBody: String): JSONArray {
+        val trimmed = rawBody.trim()
+        if (trimmed.startsWith("[")) {
+            return JSONArray(trimmed)
+        }
+        if (trimmed.startsWith("{")) {
+            val obj = JSONObject(trimmed)
+            obj.optJSONArray("activities")?.let { return it }
+            obj.optJSONArray("activityList")?.let { return it }
+            obj.optJSONArray("items")?.let { return it }
+        }
+        return JSONArray()
+    }
+
+    private fun isStrengthActivity(obj: JSONObject): Boolean {
+        val typeObj = obj.optJSONObject("activityType")
+        val typeKey = typeObj?.optString("typeKey", "")
+            ?.ifBlank { obj.optString("activityTypeKey", "") }
+            ?.lowercase()
+            .orEmpty()
+        if (typeKey.isEmpty()) return true
+        return typeKey == "strength_training" ||
+            typeKey.contains("strength") ||
+            typeKey == "fitness_equipment"
+    }
+
+    private fun parseActivitySummary(
+        obj: JSONObject,
+        defaultRoutineName: String
+    ): RemoteWorkoutSummary? {
+        val activityId = obj.optLong("activityId", -1L)
+        if (activityId <= 0L) return null
+
+        val routineName = obj.optString("activityName", "")
+            .trim()
+            .ifBlank { defaultRoutineName }
+
+        val startTimeEpochMs = parseTimestampEpochMs(obj) ?: return null
+        val durationSeconds = obj.optDouble("duration", 0.0).takeIf { !it.isNaN() && it >= 0.0 } ?: 0.0
+
+        return RemoteWorkoutSummary(
+            activityId = activityId,
+            routineName = routineName,
+            startTimeEpochMs = startTimeEpochMs,
+            durationSeconds = durationSeconds
+        )
+    }
+
+    private fun parseActivityDetailAsSummary(
+        obj: JSONObject,
+        fallbackActivityId: Long,
+        defaultRoutineName: String
+    ): RemoteWorkoutSummary? {
+        val activityId = obj.optLong("activityId", fallbackActivityId)
+        val summaryDto = obj.optJSONObject("summaryDTO")
+
+        val routineName = obj.optString("activityName", "")
+            .trim()
+            .ifBlank { summaryDto?.optString("activityName", "")?.trim().orEmpty() }
+            .ifBlank { defaultRoutineName }
+
+        val startTimeEpochMs = parseTimestampEpochMs(obj)
+            ?: summaryDto?.let { parseTimestampEpochMs(it) }
+            ?: return null
+
+        val durationSeconds = obj.optDouble("duration", Double.NaN)
+            .takeIf { !it.isNaN() && it >= 0.0 }
+            ?: summaryDto?.optDouble("duration", 0.0)?.takeIf { !it.isNaN() && it >= 0.0 }
+            ?: 0.0
+
+        return RemoteWorkoutSummary(
+            activityId = activityId,
+            routineName = routineName,
+            startTimeEpochMs = startTimeEpochMs,
+            durationSeconds = durationSeconds
+        )
+    }
+
+    private fun parseTimestampEpochMs(obj: JSONObject): Long? {
+        val beginTs = obj.optLong("beginTimestamp", -1L)
+        if (beginTs > 0L) return beginTs
+
+        for (key in listOf("startTimeGMT", "startTimeUtc", "startTime")) {
+            val raw = obj.optString(key, "").trim()
+            if (raw.isEmpty()) continue
+            parseIsoOrGarminGmt(raw)?.let { return it }
+        }
+        return null
+    }
+
+    private fun parseIsoOrGarminGmt(raw: String): Long? {
+        runCatching { return Instant.parse(raw).toEpochMilli() }
+        val normalized = raw.replace(' ', 'T')
+        runCatching { return Instant.parse(if (normalized.endsWith("Z")) normalized else "${normalized}Z").toEpochMilli() }
+        val formatters = listOf(
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.S"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS")
+        )
+        for (formatter in formatters) {
+            runCatching {
+                return LocalDateTime.parse(normalized.removeSuffix("Z"), formatter)
+                    .toInstant(ZoneOffset.UTC)
+                    .toEpochMilli()
+            }
+        }
+        return null
+    }
+
+    private fun parseExerciseSetsJson(rawBody: String): List<RemoteExerciseSet> {
+        val trimmed = rawBody.trim()
+        val setsArray = when {
+            trimmed.startsWith("[") -> runCatching { JSONArray(trimmed) }.getOrNull()
+            trimmed.startsWith("{") -> {
+                val root = runCatching { JSONObject(trimmed) }.getOrNull()
+                root?.optJSONArray("exerciseSets")
+            }
+            else -> null
+        } ?: return emptyList()
+
+        if (setsArray.length() == 0) return emptyList()
+
+        // Inspect all raw positive weights to distinguish Garmin's grams (e.g. 80000.0) vs kg (e.g. 80.0).
+        val rawPositiveWeights = ArrayList<Double>()
+        var explicitUnit: String? = null
+        var inferredGramsFromVolume: Boolean? = null
+
+        for (i in 0 until setsArray.length()) {
+            val item = setsArray.optJSONObject(i) ?: continue
+            val unitStr = item.optString("weightUnit", "")
+                .ifBlank { item.optString("unitKey", "") }
+                .lowercase()
+            if (unitStr.isNotBlank()) explicitUnit = unitStr
+
+            val w = item.optDouble("weight", Double.NaN)
+            if (!w.isNaN() && w > 0.0) {
+                rawPositiveWeights.add(w)
+                val vol = item.optDouble("volume", Double.NaN)
+                val reps = extractReps(item)
+                if (!vol.isNaN() && vol > 0.0 && reps != null && reps > 0) {
+                    val perRep = vol / reps
+                    if (perRep > 0.0) {
+                        val ratio = w / perRep
+                        if (ratio in 800.0..1200.0) inferredGramsFromVolume = true
+                        else if (ratio in 0.8..1.2) inferredGramsFromVolume = false
+                    }
+                }
+            }
+        }
+
+        val weightsAreInGrams = when {
+            explicitUnit?.contains("gram") == true && explicitUnit?.contains("kilo") != true -> true
+            explicitUnit?.contains("kilo") == true -> false
+            explicitUnit?.contains("pound") == true || explicitUnit == "lb" || explicitUnit == "lbs" -> false
+            inferredGramsFromVolume != null -> inferredGramsFromVolume
+            rawPositiveWeights.isEmpty() -> true
+            else -> rawPositiveWeights.any { it >= 500.0 }
+        }
+        val weightsAreInPounds = explicitUnit?.contains("pound") == true ||
+            explicitUnit == "lb" || explicitUnit == "lbs"
+
+        val parsed = ArrayList<RemoteExerciseSet>(setsArray.length())
+        for (i in 0 until setsArray.length()) {
+            val item = setsArray.optJSONObject(i) ?: continue
+            val setType = item.optString("setType", "ACTIVE").uppercase()
+            val isRest = setType == "REST"
+
+            val (category, name) = extractExerciseIdentity(item)
+            val reps = extractReps(item)
+            val rawWeight = item.optDouble("weight", Double.NaN)
+            val weightGrams = if (!rawWeight.isNaN() && rawWeight > 0.0) {
+                when {
+                    weightsAreInPounds -> rawWeight * 453.59237
+                    weightsAreInGrams -> rawWeight
+                    else -> rawWeight * 1000.0
+                }
+            } else {
+                null
+            }
+
+            val durationSec = item.optDouble("duration", Double.NaN)
+                .takeIf { !it.isNaN() && it > 0.0 }
+
+            parsed.add(
+                RemoteExerciseSet(
+                    isRest = isRest,
+                    category = category,
+                    name = name,
+                    reps = reps,
+                    weightGrams = weightGrams,
+                    durationSeconds = durationSec
+                )
+            )
+        }
+        return parsed
+    }
+
+    private fun extractExerciseIdentity(item: JSONObject): Pair<String?, String?> {
+        // Garmin Connect standard shape: exercises: [{ category, name, probability }]
+        val exercises = item.optJSONArray("exercises")
+        if (exercises != null && exercises.length() > 0) {
+            var bestObj: JSONObject? = null
+            var bestProb = -1.0
+            for (j in 0 until exercises.length()) {
+                val ex = exercises.optJSONObject(j) ?: continue
+                val prob = ex.optDouble("probability", 100.0)
+                if (bestObj == null || prob > bestProb) {
+                    bestObj = ex
+                    bestProb = prob
+                }
+            }
+            if (bestObj != null) {
+                val cat = bestObj.optString("category", "").ifBlank { null }
+                val name = bestObj.optString("name", "").ifBlank { null }
+                if (cat != null || name != null) {
+                    return cat to name
+                }
+            }
+        }
+
+        // Flat JSON shape: exerciseCategory / exerciseName
+        val flatCat = item.optString("exerciseCategory", "")
+            .ifBlank { item.optString("category", "") }
+            .ifBlank { null }
+        val flatName = item.optString("exerciseName", "")
+            .ifBlank { item.optString("name", "") }
+            .ifBlank { null }
+        return flatCat to flatName
+    }
+
+    private fun extractReps(item: JSONObject): Int? {
+        for (key in listOf("repetitionCount", "reps", "repetitions")) {
+            if (item.has(key) && !item.isNull(key)) {
+                val value = item.optInt(key, -1)
+                if (value > 0) return value
+            }
+        }
+        return null
+    }
+
+    companion object {
+        private const val BASE_URL = "https://personal.connectapi.garmin.com"
+    }
+}
