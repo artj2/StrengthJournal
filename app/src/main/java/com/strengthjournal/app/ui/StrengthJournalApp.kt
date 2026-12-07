@@ -3,6 +3,12 @@ package com.strengthjournal.app.ui
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -59,6 +65,8 @@ private object Routes {
     }
 }
 
+private const val NAV_TRANSITION_DURATION_MS = 260
+
 @Composable
 fun StrengthJournalApp() {
     val navController = rememberNavController()
@@ -66,7 +74,31 @@ fun StrengthJournalApp() {
 
     NavHost(
         navController = navController,
-        startDestination = Routes.HOME
+        startDestination = Routes.HOME,
+        enterTransition = {
+            slideInHorizontally(
+                animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                initialOffsetX = { fullWidth -> fullWidth }
+            )
+        },
+        exitTransition = {
+            slideOutHorizontally(
+                animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                targetOffsetX = { fullWidth -> -(fullWidth / 5) }
+            )
+        },
+        popEnterTransition = {
+            slideInHorizontally(
+                animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                initialOffsetX = { fullWidth -> -(fullWidth / 5) }
+            )
+        },
+        popExitTransition = {
+            slideOutHorizontally(
+                animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                targetOffsetX = { fullWidth -> fullWidth }
+            )
+        }
     ) {
         composable(Routes.HOME) {
             var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -103,36 +135,55 @@ fun StrengthJournalApp() {
                     }
                 }
             ) { innerPadding ->
-                if (selectedTab == 0) {
-                    val workoutsViewModel: WorkoutsViewModel = viewModel()
-                    WorkoutsScreen(
-                        viewModel = workoutsViewModel,
-                        onWorkoutClick = { workoutId ->
-                            navController.navigate(Routes.workoutDetail(workoutId))
-                        },
-                        onOpenSettings = {
-                            navController.navigate(Routes.SETTINGS)
-                        },
-                        modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
-                    )
-                } else {
-                    val exercisesViewModel: ExercisesViewModel = viewModel()
-                    ExercisesScreen(
-                        viewModel = exercisesViewModel,
-                        onExerciseClick = { key, name ->
-                            navController.navigate(
-                                Routes.exerciseHistory(
-                                    exerciseKey = key,
-                                    exerciseName = name,
-                                    highlightWorkoutId = null
+                val workoutsViewModel: WorkoutsViewModel = viewModel()
+                val exercisesViewModel: ExercisesViewModel = viewModel()
+
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        val animSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                            durationMillis = NAV_TRANSITION_DURATION_MS,
+                            easing = FastOutSlowInEasing
+                        )
+                        if (targetState > initialState) {
+                            slideInHorizontally(animSpec) { width -> width } togetherWith
+                                slideOutHorizontally(animSpec) { width -> -width }
+                        } else {
+                            slideInHorizontally(animSpec) { width -> -width } togetherWith
+                                slideOutHorizontally(animSpec) { width -> width }
+                        }
+                    },
+                    label = "home_tab_transition"
+                ) { tab ->
+                    if (tab == 0) {
+                        WorkoutsScreen(
+                            viewModel = workoutsViewModel,
+                            onWorkoutClick = { workoutId ->
+                                navController.navigate(Routes.workoutDetail(workoutId))
+                            },
+                            onOpenSettings = {
+                                navController.navigate(Routes.SETTINGS)
+                            },
+                            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                        )
+                    } else {
+                        ExercisesScreen(
+                            viewModel = exercisesViewModel,
+                            onExerciseClick = { key, name ->
+                                navController.navigate(
+                                    Routes.exerciseHistory(
+                                        exerciseKey = key,
+                                        exerciseName = name,
+                                        highlightWorkoutId = null
+                                    )
                                 )
-                            )
-                        },
-                        onOpenSettings = {
-                            navController.navigate(Routes.SETTINGS)
-                        },
-                        modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
-                    )
+                            },
+                            onOpenSettings = {
+                                navController.navigate(Routes.SETTINGS)
+                            },
+                            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                        )
+                    }
                 }
             }
         }

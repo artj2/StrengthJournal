@@ -18,56 +18,103 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+data class RoutineOption(
+    val name: String,
+    val workoutCount: Int
+)
+
 data class WorkoutsUiState(
     val workouts: List<WorkoutSummary> = emptyList(),
     val totalWorkoutCount: Int = 0,
-    val availableRoutines: List<String> = emptyList(),
-    val selectedRoutine: String? = null,
+    val filteredRoutineOptions: List<RoutineOption> = emptyList(),
+    val selectedRoutines: Set<String> = emptySet(),
+    val isRoutineFilterMode: Boolean = false,
     val searchQuery: String = "",
+    val routineFilterQuery: String = "",
     val isSyncing: Boolean = false,
     val hasApiKey: Boolean = false,
     val apiKeyExpiryState: ApiKeyExpiryState = ApiKeyExpiryState.NotConfigured
+)
+
+private data class FilterInputs(
+    val searchQuery: String,
+    val routineFilterQuery: String,
+    val selectedRoutines: Set<String>,
+    val isRoutineFilterMode: Boolean
 )
 
 class WorkoutsViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = (application as StrengthJournalApplication).repository
 
     private val searchQuery = MutableStateFlow("")
-    private val selectedRoutine = MutableStateFlow<String?>(null)
+    private val routineFilterQuery = MutableStateFlow("")
+    private val selectedRoutines = MutableStateFlow<Set<String>>(emptySet())
+    private val isRoutineFilterMode = MutableStateFlow(false)
     private val isSyncing = MutableStateFlow(false)
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
+    private val filterInputsFlow = combine(
+        searchQuery,
+        routineFilterQuery,
+        selectedRoutines,
+        isRoutineFilterMode
+    ) { query, filterQuery, routines, filterMode ->
+        FilterInputs(
+            searchQuery = query,
+            routineFilterQuery = filterQuery,
+            selectedRoutines = routines,
+            isRoutineFilterMode = filterMode
+        )
+    }
+
     val uiState: StateFlow<WorkoutsUiState> = combine(
         repository.observeVisibleWorkouts(),
         repository.userPreferences,
-        searchQuery,
-        selectedRoutine,
+        filterInputsFlow,
         isSyncing
-    ) { allWorkouts, prefs, query, routine, syncing ->
-        val routines = allWorkouts
-            .map { it.routineName }
-            .distinct()
-            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+    ) { allWorkouts, prefs, filter, syncing ->
+        val routineCounts = allWorkouts
+            .groupingBy { it.routineName }
+            .eachCount()
 
-        val effectiveRoutine = routine?.takeIf { it in routines }
-        val normalizedQuery = query.trim().lowercase()
+        val allRoutineOptions = routineCounts.entries
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.key })
+            .map { (name, count) -> RoutineOption(name = name, workoutCount = count) }
 
-        val filtered = allWorkouts.filter { workout ->
-            val matchesRoutine = effectiveRoutine == null || workout.routineName == effectiveRoutine
-            val matchesQuery = normalizedQuery.isEmpty() ||
-                workout.routineName.lowercase().contains(normalizedQuery) ||
-                workout.exerciseNames.any { it.lowercase().contains(normalizedQuery) }
-            matchesRoutine && matchesQuery
+        val validRoutineNames = routineCounts.keys
+        val effectiveSelected = filter.selectedRoutines.filterTo(LinkedHashSet()) { it in validRoutineNames }
+
+        val normalizedRoutineQuery = filter.routineFilterQuery.trim().lowercase()
+        val matchingRoutineOptions = if (normalizedRoutineQuery.isEmpty()) {
+            allRoutineOptions
+        } else {
+            allRoutineOptions.filter { it.name.lowercase().contains(normalizedRoutineQuery) }
+        }
+
+        val normalizedSearchQuery = filter.searchQuery.trim().lowercase()
+        val filteredWorkouts = when {
+            effectiveSelected.isNotEmpty() -> {
+                allWorkouts.filter { it.routineName in effectiveSelected }
+            }
+            !filter.isRoutineFilterMode && normalizedSearchQuery.isNotEmpty() -> {
+                allWorkouts.filter { workout ->
+                    workout.routineName.lowercase().contains(normalizedSearchQuery) ||
+                        workout.exerciseNames.any { it.lowercase().contains(normalizedSearchQuery) }
+                }
+            }
+            else -> allWorkouts
         }
 
         WorkoutsUiState(
-            workouts = filtered,
+            workouts = filteredWorkouts,
             totalWorkoutCount = allWorkouts.size,
-            availableRoutines = routines,
-            selectedRoutine = effectiveRoutine,
-            searchQuery = query,
+            filteredRoutineOptions = matchingRoutineOptions,
+            selectedRoutines = effectiveSelected,
+            isRoutineFilterMode = filter.isRoutineFilterMode,
+            searchQuery = filter.searchQuery,
+            routineFilterQuery = filter.routineFilterQuery,
             isSyncing = syncing,
             hasApiKey = prefs.hasApiKey,
             apiKeyExpiryState = prefs.expiryState
@@ -82,13 +129,48 @@ class WorkoutsViewModel(application: Application) : AndroidViewModel(application
         searchQuery.value = query
     }
 
-    fun onRoutineSelected(routine: String?) {
-        selectedRoutine.value = routine
+    fun onRoutineFilterQueryChange(query: String) {
+        routineFilterQuery.value = query
+    }
+
+    fun openRoutineFilterMode() {
+        searchQuery.value = ""
+        routineFilterQuery.value = ""
+        isRoutineFilterMode.value = true
+    }
+
+    fun closeRoutineFilterMode() {
+        routineFilterQuery.value = ""
+        isRoutineFilterMode.value = false
+    }
+
+    fun toggleRoutineFilterMode() {
+        if (isRoutineFilterMode.value) {
+            closeRoutineFilterMode()
+        } else {
+            openRoutineFilterMode()
+        }
+    }
+
+    fun toggleRoutineSelection(routineName: String) {
+        val current = selectedRoutines.value
+        selectedRoutines.value = if (routineName in current) {
+            current - routineName
+        } else {
+            current + routineName
+        }
+    }
+
+    fun clearRoutineSelection() {
+        selectedRoutines.value = emptySet()
+        routineFilterQuery.value = ""
     }
 
     fun clearFilters() {
         searchQuery.value = ""
-        selectedRoutine.value = null
+        routineFilterQuery.value = ""
+        selectedRoutines.value = emptySet()
+        isRoutineFilterMode.value = false
     }
 
     fun synchronise() {

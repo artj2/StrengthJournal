@@ -9,6 +9,8 @@
     <string name="cd_more_options">More options</string>
     <string name="cd_clear_search">Clear search</string>
     <string name="cd_search">Search</string>
+    <string name="cd_filter_workout_types">Filter workout types</string>
+    <string name="cd_clear_filter">Clear workout type filter</string>
     <string name="cd_workout_note">Workout note</string>
     <string name="cd_exercise_note">Exercise note</string>
     <string name="cd_sync">Synchronise</string>
@@ -20,6 +22,17 @@
     <string name="action_synchronise">Synchronise</string>
     <string name="syncing_in_progress">Syncing…</string>
     <string name="search_workouts_placeholder">Search workouts or exercises</string>
+    <string name="search_workout_types_placeholder">Filter workout types</string>
+    <string name="empty_no_matching_workout_types">No matching workout types</string>
+    <string name="action_done">Done</string>
+    <plurals name="filtered_workout_types_count">
+        <item quantity="one">%1$d workout type</item>
+        <item quantity="other">%1$d workout types</item>
+    </plurals>
+    <plurals name="routine_workout_count">
+        <item quantity="one">%1$d workout</item>
+        <item quantity="other">%1$d workouts</item>
+    </plurals>
     <string name="filter_all_routines">All routines</string>
     <string name="empty_no_api_key_title">Connect Garmin to get started</string>
     <string name="empty_no_api_key_body">Add your Garmin Connect Personal API Key in Settings and pick a start date, then tap Synchronise to pull your strength workouts.</string>
