@@ -3,6 +3,10 @@ package com.strengthjournal.app.ui
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -59,6 +63,8 @@ private object Routes {
     }
 }
 
+private const val NAV_TRANSITION_DURATION_MS = 260
+
 @Composable
 fun StrengthJournalApp() {
     val navController = rememberNavController()
@@ -66,7 +72,31 @@ fun StrengthJournalApp() {
 
     NavHost(
         navController = navController,
-        startDestination = Routes.HOME
+        startDestination = Routes.HOME,
+        enterTransition = {
+            slideInHorizontally(
+                animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                initialOffsetX = { fullWidth -> fullWidth }
+            )
+        },
+        exitTransition = {
+            slideOutHorizontally(
+                animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                targetOffsetX = { fullWidth -> -(fullWidth / 5) }
+            )
+        },
+        popEnterTransition = {
+            slideInHorizontally(
+                animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                initialOffsetX = { fullWidth -> -(fullWidth / 5) }
+            )
+        },
+        popExitTransition = {
+            slideOutHorizontally(
+                animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                targetOffsetX = { fullWidth -> fullWidth }
+            )
+        }
     ) {
         composable(Routes.HOME) {
             var selectedTab by rememberSaveable { mutableIntStateOf(0) }
