@@ -116,18 +116,19 @@ class GarminPersonalApiClient(
         apiKey: String,
         activityId: Long
     ): List<RemoteExerciseSet> = withContext(Dispatchers.IO) {
-        // 1. Primary: Garmin Connect /exerciseSets JSON endpoint
-        val setsEndpoint = "$BASE_URL/activity-service/activity/$activityId/exerciseSets"
-        val setsResponse = executeAuthorizedGetStringOrNull(apiKey, setsEndpoint)
-        if (!setsResponse.isNullOrBlank()) {
-            val parsed = parseExerciseSetsJson(setsResponse)
-            if (parsed.isNotEmpty()) {
-                Log.d(TAG, "Activity $activityId: parsed ${parsed.size} sets from /exerciseSets JSON")
-                return@withContext parsed
-            }
+        // 1. Primary on Garmin Personal API: Raw .FIT (or zipped .FIT) via /download-service/files/activity/{id}
+        val fitEndpoint = "$BASE_URL/download-service/files/activity/$activityId"
+        val fitBytes = executeAuthorizedGetBytesOrNull(apiKey, fitEndpoint)
+        if (fitBytes != null && fitBytes.isNotEmpty()) {
+            val parsed = FitStrengthParser.parseSetsFromActivityFile(fitBytes)
+            Log.d(
+                TAG,
+                "Activity $activityId: parsed ${parsed.size} active sets from .FIT (${fitBytes.size} bytes)"
+            )
+            if (parsed.isNotEmpty()) return@withContext parsed
         }
 
-        // 2. Secondary: Embedded exerciseSets inside /activity-service/activity/{id}
+        // 2. Fallback: Embedded exerciseSets inside /activity-service/activity/{id}
         val detailEndpoint = "$BASE_URL/activity-service/activity/$activityId"
         val detailResponse = executeAuthorizedGetStringOrNull(apiKey, detailEndpoint)
         if (!detailResponse.isNullOrBlank()) {
@@ -138,16 +139,7 @@ class GarminPersonalApiClient(
             }
         }
 
-        // 3. Fallback: Raw .FIT (or zipped .FIT) download via /download-service/files/activity/{id}
-        val fitEndpoint = "$BASE_URL/download-service/files/activity/$activityId"
-        val fitBytes = executeAuthorizedGetBytesOrNull(apiKey, fitEndpoint)
-        if (fitBytes != null && fitBytes.isNotEmpty()) {
-            val parsed = FitStrengthParser.parseSetsFromActivityFile(fitBytes)
-            Log.d(TAG, "Activity $activityId: parsed ${parsed.size} sets from .FIT (${fitBytes.size} bytes)")
-            return@withContext parsed
-        }
-
-        Log.w(TAG, "Activity $activityId: no exercise sets found from JSON or FIT endpoints")
+        Log.w(TAG, "Activity $activityId: no active exercise sets found")
         emptyList()
     }
 
@@ -202,7 +194,7 @@ class GarminPersonalApiClient(
     }
 
     private fun executeAuthorizedGetString(apiKey: String, url: String): String {
-        return executeAuthorized(apiKey, url) { bodyBytes ->
+        return executeAuthorized(apiKey, url, acceptHeader = "application/json, */*") { bodyBytes ->
             bodyBytes.toString(Charsets.UTF_8)
         }
     }
@@ -230,7 +222,7 @@ class GarminPersonalApiClient(
 
     private fun executeAuthorizedGetBytesOrNull(apiKey: String, url: String): ByteArray? {
         return try {
-            executeAuthorized(apiKey, url) { it }
+            executeAuthorized(apiKey, url, acceptHeader = "*/*") { it }
         } catch (e: GarminApiException.Server) {
             if (e.code in setOf(204, 400, 403, 404)) {
                 Log.d(TAG, "Optional binary endpoint returned HTTP ${e.code} for $url")
@@ -244,6 +236,7 @@ class GarminPersonalApiClient(
     private fun <T> executeAuthorized(
         apiKey: String,
         url: String,
+        acceptHeader: String,
         mapper: (ByteArray) -> T
     ): T {
         var token = getValidBearerToken(apiKey)
@@ -251,7 +244,7 @@ class GarminPersonalApiClient(
             val request = Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer $token")
-                .header("Accept", "application/json, application/octet-stream")
+                .header("Accept", acceptHeader)
                 .get()
                 .build()
 

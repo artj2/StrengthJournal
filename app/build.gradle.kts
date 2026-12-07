@@ -67,8 +67,9 @@ dependencies {
     // DataStore
     implementation("androidx.datastore:datastore-preferences:1.2.1")
 
-    // Networking
+    // Networking & Garmin FIT SDK
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.garmin:fit:21.222.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
