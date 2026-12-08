@@ -4,6 +4,7 @@ import android.content.Context
 import com.strengthjournal.app.R
 import com.strengthjournal.app.data.local.PreferencesRepository
 import com.strengthjournal.app.data.local.dao.StrengthJournalDao
+import com.strengthjournal.app.data.local.entity.ExerciseMuscleOverrideEntity
 import com.strengthjournal.app.data.local.entity.ExerciseNoteEntity
 import com.strengthjournal.app.data.local.entity.ExerciseSetEntity
 import com.strengthjournal.app.data.local.entity.WorkoutEntity
@@ -12,12 +13,14 @@ import com.strengthjournal.app.data.remote.ExerciseNameFormatter
 import com.strengthjournal.app.data.remote.GarminApiException
 import com.strengthjournal.app.data.remote.GarminPersonalApiClient
 import com.strengthjournal.app.data.remote.RemoteExerciseSet
+import com.strengthjournal.app.domain.ExerciseMuscleClassifier
 import com.strengthjournal.app.domain.model.ApiKeyDuration
 import com.strengthjournal.app.domain.model.ExerciseBlock
 import com.strengthjournal.app.domain.model.ExerciseDirectoryItem
 import com.strengthjournal.app.domain.model.ExerciseHistorySession
 import com.strengthjournal.app.domain.model.ExerciseSetItem
 import com.strengthjournal.app.domain.model.HiddenWorkoutItem
+import com.strengthjournal.app.domain.model.MuscleGroup
 import com.strengthjournal.app.domain.model.SyncRangePreset
 import com.strengthjournal.app.domain.model.UserPreferences
 import com.strengthjournal.app.domain.model.WeightUnit
@@ -143,17 +146,51 @@ class StrengthJournalRepository(
     }
 
     fun observeExerciseDirectory(): Flow<List<ExerciseDirectoryItem>> {
-        return dao.observeExerciseDirectory().map { rows ->
+        return combine(
+            dao.observeExerciseDirectory(),
+            dao.observeAllExerciseMuscleOverrides()
+        ) { rows, overrides ->
+            val overrideMap = overrides.associate { it.exerciseKey to MuscleGroup.decodeList(it.muscleGroupsCsv) }
             rows.map { r ->
+                val customGroups = overrideMap[r.exerciseKey]?.takeIf { it.isNotEmpty() }
+                val effectiveGroups = customGroups
+                    ?: ExerciseMuscleClassifier.classify(r.exerciseKey, r.exerciseName)
                 ExerciseDirectoryItem(
                     exerciseKey = r.exerciseKey,
                     exerciseName = r.exerciseName,
                     sessionCount = r.sessionCount,
                     lastPerformedEpochMs = r.lastPerformedEpochMs,
-                    hasNote = r.hasNote
+                    hasNote = r.hasNote,
+                    muscleGroups = effectiveGroups,
+                    hasCustomMuscleGroups = customGroups != null
                 )
             }
         }
+    }
+
+    fun observeExerciseMuscleOverride(exerciseKey: String): Flow<List<MuscleGroup>?> {
+        return dao.observeExerciseMuscleOverride(exerciseKey).map { entity ->
+            entity?.let { MuscleGroup.decodeList(it.muscleGroupsCsv).takeIf { list -> list.isNotEmpty() } }
+        }
+    }
+
+    suspend fun saveExerciseMuscleGroups(exerciseKey: String, groups: List<MuscleGroup>) {
+        val cleaned = groups.distinct()
+        if (cleaned.isEmpty()) {
+            dao.deleteExerciseMuscleOverride(exerciseKey)
+        } else {
+            dao.upsertExerciseMuscleOverride(
+                ExerciseMuscleOverrideEntity(
+                    exerciseKey = exerciseKey,
+                    muscleGroupsCsv = MuscleGroup.encodeList(cleaned),
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun resetExerciseMuscleGroups(exerciseKey: String) {
+        dao.deleteExerciseMuscleOverride(exerciseKey)
     }
 
     fun observeHiddenWorkouts(): Flow<List<HiddenWorkoutItem>> {

@@ -49,7 +49,9 @@ data class ExerciseDirectoryItem(
     val exerciseName: String,
     val sessionCount: Int,
     val lastPerformedEpochMs: Long,
-    val hasNote: Boolean
+    val hasNote: Boolean,
+    val muscleGroups: List<MuscleGroup> = emptyList(),
+    val hasCustomMuscleGroups: Boolean = false
 )
 
 data class HiddenWorkoutItem(

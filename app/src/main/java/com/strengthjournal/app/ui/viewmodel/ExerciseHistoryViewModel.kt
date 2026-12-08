@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.strengthjournal.app.StrengthJournalApplication
+import com.strengthjournal.app.domain.ExerciseMuscleClassifier
 import com.strengthjournal.app.domain.model.ExerciseHistorySession
+import com.strengthjournal.app.domain.model.MuscleGroup
 import com.strengthjournal.app.domain.model.WeightUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,6 +25,8 @@ data class ExerciseHistoryUiState(
     val selectedRoutine: String? = null,
     val highlightedWorkoutId: Long? = null,
     val exerciseNote: String? = null,
+    val muscleGroups: List<MuscleGroup> = emptyList(),
+    val hasCustomMuscleGroups: Boolean = false,
     val weightUnit: WeightUnit = WeightUnit.KG
 )
 
@@ -39,9 +43,10 @@ class ExerciseHistoryViewModel(
     val uiState: StateFlow<ExerciseHistoryUiState> = combine(
         repository.observeExerciseHistory(exerciseKey),
         repository.observeExerciseNote(exerciseKey),
+        repository.observeExerciseMuscleOverride(exerciseKey),
         repository.userPreferences,
         selectedRoutine
-    ) { allSessions, note, prefs, routine ->
+    ) { allSessions, note, muscleOverride, prefs, routine ->
         val routines = allSessions
             .map { it.routineName }
             .distinct()
@@ -56,6 +61,9 @@ class ExerciseHistoryViewModel(
         val resolvedName = allSessions.firstOrNull()?.sets?.firstOrNull()?.exerciseName
             ?: initialExerciseName
 
+        val effectiveMuscles = muscleOverride?.takeIf { it.isNotEmpty() }
+            ?: ExerciseMuscleClassifier.classify(exerciseKey, resolvedName)
+
         ExerciseHistoryUiState(
             exerciseKey = exerciseKey,
             exerciseName = resolvedName,
@@ -64,6 +72,8 @@ class ExerciseHistoryViewModel(
             selectedRoutine = effectiveRoutine,
             highlightedWorkoutId = highlightedWorkoutId,
             exerciseNote = note,
+            muscleGroups = effectiveMuscles,
+            hasCustomMuscleGroups = !muscleOverride.isNullOrEmpty(),
             weightUnit = prefs.weightUnit
         )
     }.stateIn(
@@ -72,7 +82,8 @@ class ExerciseHistoryViewModel(
         initialValue = ExerciseHistoryUiState(
             exerciseKey = exerciseKey,
             exerciseName = initialExerciseName,
-            highlightedWorkoutId = highlightedWorkoutId
+            highlightedWorkoutId = highlightedWorkoutId,
+            muscleGroups = ExerciseMuscleClassifier.classify(exerciseKey, initialExerciseName)
         )
     )
 
@@ -83,6 +94,18 @@ class ExerciseHistoryViewModel(
     fun saveExerciseNote(text: String) {
         viewModelScope.launch {
             repository.saveExerciseNote(exerciseKey, text)
+        }
+    }
+
+    fun saveMuscleGroups(groups: List<MuscleGroup>) {
+        viewModelScope.launch {
+            repository.saveExerciseMuscleGroups(exerciseKey, groups)
+        }
+    }
+
+    fun resetMuscleGroups() {
+        viewModelScope.launch {
+            repository.resetExerciseMuscleGroups(exerciseKey)
         }
     }
 

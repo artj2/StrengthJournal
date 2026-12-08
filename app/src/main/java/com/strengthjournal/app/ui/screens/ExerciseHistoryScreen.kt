@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,8 +22,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -33,6 +38,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,12 +47,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.strengthjournal.app.R
 import com.strengthjournal.app.domain.model.ExerciseHistorySession
+import com.strengthjournal.app.domain.model.MuscleGroup
 import com.strengthjournal.app.domain.model.WeightUnit
 import com.strengthjournal.app.ui.components.ExerciseSetRow
 import com.strengthjournal.app.ui.components.NoteEditDialog
@@ -61,7 +69,13 @@ fun ExerciseHistoryScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var showNoteDialog by remember { mutableStateOf(false) }
+    var showMuscleDialog by remember { mutableStateOf(false) }
+
+    val musclesLabel = uiState.muscleGroups.joinToString(", ") { group ->
+        context.getString(group.labelRes)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -133,6 +147,68 @@ fun ExerciseHistoryScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item(key = "muscle_groups") {
+                        OutlinedCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showMuscleDialog = true },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FitnessCenter,
+                                    contentDescription = stringResource(R.string.cd_muscle_groups),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.muscle_groups_section_title),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (uiState.hasCustomMuscleGroups) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.muscle_groups_custom_badge),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = musclesLabel,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = stringResource(R.string.muscle_groups_dialog_title),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
                     item(key = "exercise_note") {
                         OutlinedCard(
                             modifier = Modifier
@@ -213,6 +289,94 @@ fun ExerciseHistoryScreen(
             }
         )
     }
+
+    if (showMuscleDialog) {
+        MuscleGroupsEditDialog(
+            initialSelection = uiState.muscleGroups,
+            hasCustomOverride = uiState.hasCustomMuscleGroups,
+            onDismiss = { showMuscleDialog = false },
+            onSave = { groups ->
+                viewModel.saveMuscleGroups(groups)
+                showMuscleDialog = false
+            },
+            onResetToAuto = {
+                viewModel.resetMuscleGroups()
+                showMuscleDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun MuscleGroupsEditDialog(
+    initialSelection: List<MuscleGroup>,
+    hasCustomOverride: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (List<MuscleGroup>) -> Unit,
+    onResetToAuto: () -> Unit
+) {
+    var selected by remember(initialSelection) { mutableStateOf(initialSelection.toSet()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(R.string.muscle_groups_dialog_title)) },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+            ) {
+                items(MuscleGroup.entries, key = { it.name }) { group ->
+                    val isChecked = group in selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selected = if (isChecked) selected - group else selected + group
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = isChecked,
+                            onCheckedChange = {
+                                selected = if (isChecked) selected - group else selected + group
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(group.labelRes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isChecked) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val ordered = MuscleGroup.entries.filter { it in selected }
+                    onSave(ordered)
+                },
+                enabled = selected.isNotEmpty()
+            ) {
+                Text(text = stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            Row {
+                if (hasCustomOverride) {
+                    TextButton(onClick = onResetToAuto) {
+                        Text(text = stringResource(R.string.action_reset_auto))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            }
+        }
+    )
 }
 
 @Composable
