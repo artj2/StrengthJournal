@@ -20,6 +20,7 @@ import com.strengthjournal.app.domain.model.ExerciseDirectoryItem
 import com.strengthjournal.app.domain.model.ExerciseHistorySession
 import com.strengthjournal.app.domain.model.ExerciseSetItem
 import com.strengthjournal.app.domain.model.HiddenWorkoutItem
+import com.strengthjournal.app.domain.model.LastExerciseSessionStats
 import com.strengthjournal.app.domain.model.MuscleGroup
 import com.strengthjournal.app.domain.model.SyncRangePreset
 import com.strengthjournal.app.domain.model.UserPreferences
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlin.math.roundToInt
 
 sealed interface SyncResult {
     data class Success(val addedCount: Int, val totalInRange: Int) : SyncResult
@@ -147,25 +149,101 @@ class StrengthJournalRepository(
 
     fun observeExerciseDirectory(): Flow<List<ExerciseDirectoryItem>> {
         return combine(
-            dao.observeExerciseDirectory(),
+            dao.observeVisibleExerciseSets(),
+            dao.observeExerciseNoteKeys(),
             dao.observeAllExerciseMuscleOverrides()
-        ) { rows, overrides ->
-            val overrideMap = overrides.associate { it.exerciseKey to MuscleGroup.decodeList(it.muscleGroupsCsv) }
-            rows.map { r ->
-                val customGroups = overrideMap[r.exerciseKey]?.takeIf { it.isNotEmpty() }
-                val effectiveGroups = customGroups
-                    ?: ExerciseMuscleClassifier.classify(r.exerciseKey, r.exerciseName)
-                ExerciseDirectoryItem(
-                    exerciseKey = r.exerciseKey,
-                    exerciseName = r.exerciseName,
-                    sessionCount = r.sessionCount,
-                    lastPerformedEpochMs = r.lastPerformedEpochMs,
-                    hasNote = r.hasNote,
-                    muscleGroups = effectiveGroups,
-                    hasCustomMuscleGroups = customGroups != null
-                )
+        ) { allRows, noteKeys, overrides ->
+            val noteKeySet = noteKeys.toHashSet()
+            val overrideMap = overrides.associate {
+                it.exerciseKey to MuscleGroup.decodeList(it.muscleGroupsCsv)
+            }
+
+            // Rows arrive ordered by startTimeEpochMs DESC, setOrder ASC.
+            // For each exerciseKey, capture all sets belonging to its most recent visible workout.
+            val latestWorkoutIdByKey = LinkedHashMap<String, Long>()
+            val latestSetsByKey = LinkedHashMap<String, MutableList<com.strengthjournal.app.data.local.dao.VisibleExerciseSetRow>>()
+
+            for (row in allRows) {
+                val latestWorkoutId = latestWorkoutIdByKey.getOrPut(row.exerciseKey) { row.workoutId }
+                if (row.workoutId == latestWorkoutId) {
+                    latestSetsByKey.getOrPut(row.exerciseKey) { ArrayList() }.add(row)
+                }
+            }
+
+            latestSetsByKey.entries
+                .map { (exerciseKey, latestSets) ->
+                    val newest = latestSets.first()
+                    val customGroups = overrideMap[exerciseKey]?.takeIf { it.isNotEmpty() }
+                    val effectiveGroups = customGroups
+                        ?: ExerciseMuscleClassifier.classify(exerciseKey, newest.exerciseName)
+
+                    ExerciseDirectoryItem(
+                        exerciseKey = exerciseKey,
+                        exerciseName = newest.exerciseName,
+                        lastPerformedEpochMs = newest.startTimeEpochMs,
+                        lastSessionStats = computeLastSessionStats(latestSets),
+                        hasNote = exerciseKey in noteKeySet,
+                        muscleGroups = effectiveGroups,
+                        hasCustomMuscleGroups = customGroups != null
+                    )
+                }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.exerciseName })
+        }
+    }
+
+    private fun computeLastSessionStats(
+        sets: List<com.strengthjournal.app.data.local.dao.VisibleExerciseSetRow>
+    ): LastExerciseSessionStats {
+        val repValues = sets.mapNotNull { it.reps?.takeIf { r -> r > 0 } }
+        val repsValue: Int?
+        val repsAreAveraged: Boolean
+        val durationSeconds: Double?
+        val durationIsAveraged: Boolean
+
+        if (repValues.isNotEmpty()) {
+            repsValue = repValues.average().roundToInt()
+            repsAreAveraged = repValues.distinct().size > 1
+            durationSeconds = null
+            durationIsAveraged = false
+        } else {
+            val durValues = sets.mapNotNull { it.durationSeconds?.takeIf { d -> d > 0.0 } }
+            repsValue = null
+            repsAreAveraged = false
+            if (durValues.isNotEmpty()) {
+                durationSeconds = durValues.average()
+                durationIsAveraged = durValues.map { it.roundToInt() }.distinct().size > 1
+            } else {
+                durationSeconds = null
+                durationIsAveraged = false
             }
         }
+
+        val weightedValues = sets.mapNotNull { it.weightGrams?.takeIf { w -> w > 0.0 } }
+        val bodyweightSetCount = sets.size - weightedValues.size
+        val averageWeightGrams: Double?
+        val weightIsAveraged: Boolean
+        val includesBodyweightSets: Boolean
+
+        if (weightedValues.isNotEmpty()) {
+            averageWeightGrams = weightedValues.average()
+            weightIsAveraged = (weightedValues.max() - weightedValues.min()) > 1.0
+            includesBodyweightSets = bodyweightSetCount > 0
+        } else {
+            averageWeightGrams = null
+            weightIsAveraged = false
+            includesBodyweightSets = false
+        }
+
+        return LastExerciseSessionStats(
+            setCount = sets.size,
+            repsValue = repsValue,
+            repsAreAveraged = repsAreAveraged,
+            durationSeconds = durationSeconds,
+            durationIsAveraged = durationIsAveraged,
+            averageWeightGrams = averageWeightGrams,
+            weightIsAveraged = weightIsAveraged,
+            includesBodyweightSets = includesBodyweightSets
+        )
     }
 
     fun observeExerciseMuscleOverride(exerciseKey: String): Flow<List<MuscleGroup>?> {

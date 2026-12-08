@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.strengthjournal.app.StrengthJournalApplication
 import com.strengthjournal.app.domain.model.ExerciseDirectoryItem
 import com.strengthjournal.app.domain.model.MuscleGroup
+import com.strengthjournal.app.domain.model.WeightUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +25,8 @@ data class ExercisesUiState(
     val selectedMuscles: Set<MuscleGroup> = emptySet(),
     val isMuscleFilterMode: Boolean = false,
     val searchQuery: String = "",
-    val muscleFilterQuery: String = ""
+    val muscleFilterQuery: String = "",
+    val weightUnit: WeightUnit = WeightUnit.KG
 )
 
 private data class ExerciseFilterInputs(
@@ -58,8 +60,9 @@ class ExercisesViewModel(application: Application) : AndroidViewModel(applicatio
 
     val uiState: StateFlow<ExercisesUiState> = combine(
         repository.observeExerciseDirectory(),
+        repository.userPreferences,
         filterInputsFlow
-    ) { allExercises, filter ->
+    ) { allExercises, prefs, filter ->
         val app = getApplication<Application>()
 
         val countsByGroup = LinkedHashMap<MuscleGroup, Int>()
@@ -111,7 +114,8 @@ class ExercisesViewModel(application: Application) : AndroidViewModel(applicatio
             selectedMuscles = effectiveSelected,
             isMuscleFilterMode = filter.isMuscleFilterMode,
             searchQuery = filter.searchQuery,
-            muscleFilterQuery = filter.muscleFilterQuery
+            muscleFilterQuery = filter.muscleFilterQuery,
+            weightUnit = prefs.weightUnit
         )
     }.stateIn(
         scope = viewModelScope,

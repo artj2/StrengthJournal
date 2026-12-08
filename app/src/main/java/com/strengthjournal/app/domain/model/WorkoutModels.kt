@@ -44,11 +44,22 @@ data class ExerciseHistorySession(
     val sets: List<ExerciseSetItem>
 )
 
+data class LastExerciseSessionStats(
+    val setCount: Int,
+    val repsValue: Int?,
+    val repsAreAveraged: Boolean,
+    val durationSeconds: Double?,
+    val durationIsAveraged: Boolean,
+    val averageWeightGrams: Double?,
+    val weightIsAveraged: Boolean,
+    val includesBodyweightSets: Boolean
+)
+
 data class ExerciseDirectoryItem(
     val exerciseKey: String,
     val exerciseName: String,
-    val sessionCount: Int,
     val lastPerformedEpochMs: Long,
+    val lastSessionStats: LastExerciseSessionStats,
     val hasNote: Boolean,
     val muscleGroups: List<MuscleGroup> = emptyList(),
     val hasCustomMuscleGroups: Boolean = false

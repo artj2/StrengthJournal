@@ -120,11 +120,9 @@
     <string name="empty_no_exercises_body">Synchronise your Garmin workouts to populate your exercise directory.</string>
     <string name="empty_no_matching_exercises_title">No matching exercises</string>
     <string name="empty_no_matching_exercises_body">Try a different search term or clear your muscle filter.</string>
-    <plurals name="exercise_session_count">
-        <item quantity="one">%1$d session</item>
-        <item quantity="other">%1$d sessions</item>
-    </plurals>
-    <string name="exercise_last_done_format">Last: %1$s</string>
+    <string name="last_session_summary_format">%1$s · %2$d × %3$s · %4$s</string>
+    <string name="approx_prefix_format">~%1$s</string>
+    <string name="weight_with_bw_suffix_format">%1$s (+%2$s)</string>
 
     <!-- Muscle Group Filter & Editor -->
     <string name="search_muscle_groups_placeholder">Filter muscle groups</string>
