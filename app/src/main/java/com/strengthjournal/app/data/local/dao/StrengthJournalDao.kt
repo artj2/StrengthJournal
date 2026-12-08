@@ -42,12 +42,14 @@ data class ExerciseHistoryRow(
     val durationSeconds: Double?
 )
 
-data class ExerciseDirectoryRow(
+data class VisibleExerciseSetRow(
     val exerciseKey: String,
     val exerciseName: String,
-    val sessionCount: Int,
-    val lastPerformedEpochMs: Long,
-    val hasNote: Boolean
+    val workoutId: Long,
+    val startTimeEpochMs: Long,
+    val reps: Int?,
+    val weightGrams: Double?,
+    val durationSeconds: Double?
 )
 
 @Dao
@@ -96,19 +98,19 @@ interface StrengthJournalDao {
         """
         SELECT
             s.exerciseKey AS exerciseKey,
-            MAX(s.exerciseName) AS exerciseName,
-            COUNT(DISTINCT s.workoutId) AS sessionCount,
-            MAX(w.startTimeEpochMs) AS lastPerformedEpochMs,
-            CASE WHEN n.exerciseKey IS NOT NULL AND LENGTH(TRIM(n.noteText)) > 0 THEN 1 ELSE 0 END AS hasNote
+            s.exerciseName AS exerciseName,
+            w.garminActivityId AS workoutId,
+            w.startTimeEpochMs AS startTimeEpochMs,
+            s.reps AS reps,
+            s.weightGrams AS weightGrams,
+            s.durationSeconds AS durationSeconds
         FROM exercise_sets s
         INNER JOIN workouts w ON w.garminActivityId = s.workoutId
-        LEFT JOIN exercise_notes n ON n.exerciseKey = s.exerciseKey
         WHERE w.isHidden = 0
-        GROUP BY s.exerciseKey
-        ORDER BY MAX(s.exerciseName) COLLATE NOCASE ASC
+        ORDER BY w.startTimeEpochMs DESC, s.setOrder ASC
         """
     )
-    fun observeExerciseDirectory(): Flow<List<ExerciseDirectoryRow>>
+    fun observeVisibleExerciseSets(): Flow<List<VisibleExerciseSetRow>>
 
     @Query("SELECT exerciseKey FROM exercise_notes WHERE LENGTH(TRIM(noteText)) > 0")
     fun observeExerciseNoteKeys(): Flow<List<String>>

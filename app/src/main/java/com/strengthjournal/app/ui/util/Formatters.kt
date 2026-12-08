@@ -3,8 +3,10 @@ package com.strengthjournal.app.ui.util
 import android.content.Context
 import com.strengthjournal.app.R
 import com.strengthjournal.app.domain.model.ExerciseSetItem
+import com.strengthjournal.app.domain.model.LastExerciseSessionStats
 import com.strengthjournal.app.domain.model.WeightUnit
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -16,6 +18,8 @@ object Formatters {
     private const val GRAMS_PER_LB = 453.59237
 
     private val shortDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+    private val monthDayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    private val yearOnlyFormatter = DateTimeFormatter.ofPattern("yyyy", Locale.getDefault())
     private val workoutHeaderDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
     private val dateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm", Locale.getDefault())
 
@@ -35,6 +39,63 @@ object Formatters {
         return Instant.ofEpochMilli(epochMs)
             .atZone(ZoneId.systemDefault())
             .format(dateTimeFormatter)
+    }
+
+    fun formatExerciseDirectoryDate(
+        epochMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): String {
+        val date = Instant.ofEpochMilli(epochMs).atZone(zoneId).toLocalDate()
+        val twelveMonthsAgo = LocalDate.now(zoneId).minusMonths(12)
+        return if (date.isBefore(twelveMonthsAgo)) {
+            date.format(yearOnlyFormatter)
+        } else {
+            date.format(monthDayFormatter)
+        }
+    }
+
+    fun formatLastSessionSummary(
+        context: Context,
+        lastPerformedEpochMs: Long,
+        stats: LastExerciseSessionStats,
+        unit: WeightUnit
+    ): String {
+        val datePart = formatExerciseDirectoryDate(lastPerformedEpochMs)
+
+        val repOrDurationRaw = when {
+            stats.repsValue != null -> stats.repsValue.toString()
+            stats.durationSeconds != null -> formatSetDuration(context, stats.durationSeconds)
+            else -> "0"
+        }
+        val repOrDurationPart = if (stats.repsAreAveraged || stats.durationIsAveraged) {
+            context.getString(R.string.approx_prefix_format, repOrDurationRaw)
+        } else {
+            repOrDurationRaw
+        }
+
+        val weightBase = formatWeight(context, stats.averageWeightGrams, unit)
+        val weightWithApprox = if (stats.averageWeightGrams != null && stats.weightIsAveraged) {
+            context.getString(R.string.approx_prefix_format, weightBase)
+        } else {
+            weightBase
+        }
+        val weightPart = if (stats.averageWeightGrams != null && stats.includesBodyweightSets) {
+            context.getString(
+                R.string.weight_with_bw_suffix_format,
+                weightWithApprox,
+                context.getString(R.string.bodyweight_label)
+            )
+        } else {
+            weightWithApprox
+        }
+
+        return context.getString(
+            R.string.last_session_summary_format,
+            datePart,
+            stats.setCount,
+            repOrDurationPart,
+            weightPart
+        )
     }
 
     fun formatWorkoutDuration(context: Context, durationSeconds: Double): String? {

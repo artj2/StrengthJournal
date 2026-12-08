@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.strengthjournal.app.R
 import com.strengthjournal.app.domain.model.ExerciseDirectoryItem
 import com.strengthjournal.app.domain.model.MuscleGroup
+import com.strengthjournal.app.domain.model.WeightUnit
 import com.strengthjournal.app.ui.util.Formatters
 import com.strengthjournal.app.ui.viewmodel.ExercisesUiState
 import com.strengthjournal.app.ui.viewmodel.ExercisesViewModel
@@ -152,6 +153,7 @@ fun ExercisesScreen(
                             ) { item ->
                                 ExerciseDirectoryCard(
                                     item = item,
+                                    weightUnit = uiState.weightUnit,
                                     onClick = { onExerciseClick(item.exerciseKey, item.exerciseName) }
                                 )
                             }
@@ -412,12 +414,19 @@ private fun MuscleFilterDropdown(
 @Composable
 private fun ExerciseDirectoryCard(
     item: ExerciseDirectoryItem,
+    weightUnit: WeightUnit,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
     val musclesLabel = item.muscleGroups.joinToString(", ") { group ->
         context.getString(group.labelRes)
     }
+    val lastSessionSummary = Formatters.formatLastSessionSummary(
+        context = context,
+        lastPerformedEpochMs = item.lastPerformedEpochMs,
+        stats = item.lastSessionStats,
+        unit = weightUnit
+    )
 
     OutlinedCard(
         modifier = Modifier
@@ -462,19 +471,12 @@ private fun ExerciseDirectoryCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(3.dp))
-                val sessionCountText = pluralStringResource(
-                    R.plurals.exercise_session_count,
-                    item.sessionCount,
-                    item.sessionCount
-                )
-                val lastDoneText = stringResource(
-                    R.string.exercise_last_done_format,
-                    Formatters.formatShortDate(item.lastPerformedEpochMs)
-                )
                 Text(
-                    text = "$sessionCountText · $lastDoneText",
+                    text = lastSessionSummary,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Icon(
