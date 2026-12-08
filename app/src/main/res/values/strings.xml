@@ -11,6 +11,9 @@
     <string name="cd_search">Search</string>
     <string name="cd_filter_workout_types">Filter workout types</string>
     <string name="cd_clear_filter">Clear workout type filter</string>
+    <string name="cd_filter_muscle_groups">Filter muscle groups</string>
+    <string name="cd_clear_muscle_filter">Clear muscle group filter</string>
+    <string name="cd_muscle_groups">Muscle groups</string>
     <string name="cd_workout_note">Workout note</string>
     <string name="cd_exercise_note">Exercise note</string>
     <string name="cd_sync">Synchronise</string>
@@ -116,12 +119,40 @@
     <string name="empty_no_exercises_title">No exercises yet</string>
     <string name="empty_no_exercises_body">Synchronise your Garmin workouts to populate your exercise directory.</string>
     <string name="empty_no_matching_exercises_title">No matching exercises</string>
-    <string name="empty_no_matching_exercises_body">Try a different search term.</string>
+    <string name="empty_no_matching_exercises_body">Try a different search term or clear your muscle filter.</string>
     <plurals name="exercise_session_count">
         <item quantity="one">%1$d session</item>
         <item quantity="other">%1$d sessions</item>
     </plurals>
     <string name="exercise_last_done_format">Last: %1$s</string>
+
+    <!-- Muscle Group Filter & Editor -->
+    <string name="search_muscle_groups_placeholder">Filter muscle groups</string>
+    <string name="empty_no_matching_muscle_groups">No matching muscle groups</string>
+    <plurals name="filtered_muscle_groups_count">
+        <item quantity="one">%1$d muscle group</item>
+        <item quantity="other">%1$d muscle groups</item>
+    </plurals>
+    <plurals name="muscle_exercise_count">
+        <item quantity="one">%1$d exercise</item>
+        <item quantity="other">%1$d exercises</item>
+    </plurals>
+    <string name="muscle_groups_section_title">Muscle groups</string>
+    <string name="muscle_groups_custom_badge">Custom</string>
+    <string name="muscle_groups_dialog_title">Edit muscle groups</string>
+    <string name="action_reset_auto">Reset to auto</string>
+    <string name="muscle_chest">Chest</string>
+    <string name="muscle_back">Back</string>
+    <string name="muscle_shoulders">Shoulders</string>
+    <string name="muscle_biceps">Biceps</string>
+    <string name="muscle_triceps">Triceps</string>
+    <string name="muscle_quads">Quads</string>
+    <string name="muscle_hamstrings">Hamstrings</string>
+    <string name="muscle_glutes">Glutes</string>
+    <string name="muscle_calves">Calves</string>
+    <string name="muscle_core">Core</string>
+    <string name="muscle_full_body">Full Body</string>
+    <string name="muscle_other">Other</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>

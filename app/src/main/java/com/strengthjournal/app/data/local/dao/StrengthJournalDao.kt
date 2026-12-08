@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Relation
 import androidx.room.Transaction
+import com.strengthjournal.app.data.local.entity.ExerciseMuscleOverrideEntity
 import com.strengthjournal.app.data.local.entity.ExerciseNoteEntity
 import com.strengthjournal.app.data.local.entity.ExerciseSetEntity
 import com.strengthjournal.app.data.local.entity.WorkoutEntity
@@ -114,6 +115,18 @@ interface StrengthJournalDao {
 
     @Query("SELECT * FROM exercise_notes WHERE exerciseKey = :exerciseKey LIMIT 1")
     fun observeExerciseNote(exerciseKey: String): Flow<ExerciseNoteEntity?>
+
+    @Query("SELECT * FROM exercise_muscle_overrides")
+    fun observeAllExerciseMuscleOverrides(): Flow<List<ExerciseMuscleOverrideEntity>>
+
+    @Query("SELECT * FROM exercise_muscle_overrides WHERE exerciseKey = :exerciseKey LIMIT 1")
+    fun observeExerciseMuscleOverride(exerciseKey: String): Flow<ExerciseMuscleOverrideEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertExerciseMuscleOverride(override: ExerciseMuscleOverrideEntity)
+
+    @Query("DELETE FROM exercise_muscle_overrides WHERE exerciseKey = :exerciseKey")
+    suspend fun deleteExerciseMuscleOverride(exerciseKey: String)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertWorkoutIgnore(workout: WorkoutEntity): Long
