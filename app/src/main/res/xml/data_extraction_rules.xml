@@ -2,8 +2,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="datastore/garmin_secure_prefs.preferences_pb" />
+        <exclude domain="sharedpref" path="cloud_backup_control_prefs.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/garmin_secure_prefs.preferences_pb" />
+        <exclude domain="sharedpref" path="cloud_backup_control_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

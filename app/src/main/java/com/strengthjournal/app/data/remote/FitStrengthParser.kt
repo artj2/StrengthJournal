@@ -1,6 +1,5 @@
 package com.strengthjournal.app.data.remote
 
-import android.util.Log
 import com.garmin.fit.Decode
 import com.garmin.fit.ExerciseCategory
 import com.garmin.fit.ExerciseTitleMesg
@@ -9,6 +8,7 @@ import com.garmin.fit.MesgBroadcaster
 import com.garmin.fit.SetMesg
 import com.garmin.fit.SetMesgListener
 import com.garmin.fit.SetType
+import com.strengthjournal.app.util.AppLog
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.lang.reflect.Method
@@ -33,7 +33,9 @@ object FitStrengthParser {
     private const val UNKNOWN_UINT16 = 65534
     private const val MAX_DECOMPRESSED_FIT_BYTES = 20 * 1024 * 1024 // 20 MB cap
 
-    private val lookupMethodCache = ConcurrentHashMap<String, Method?>()
+    private class MethodLookup(val method: Method?)
+
+    private val lookupMethodCache = ConcurrentHashMap<String, MethodLookup>()
 
     fun parseSetsFromActivityFile(rawBytes: ByteArray): FitParseResult {
         if (rawBytes.isEmpty()) {
@@ -73,7 +75,7 @@ object FitStrengthParser {
             }
         } catch (e: Exception) {
             decodeError = e.message ?: e::class.java.simpleName
-            Log.w(TAG, "FIT decode interrupted after ${rawSets.size} sets: $decodeError")
+            AppLog.w(TAG, "FIT decode interrupted after ${rawSets.size} sets: $decodeError")
             false
         }
 
@@ -171,7 +173,7 @@ object FitStrengthParser {
     }
 
     private fun resolveSdkExerciseName(categoryName: String, subtypeId: Int): String? {
-        val method = lookupMethodCache.computeIfAbsent(categoryName) { cat ->
+        val lookup = lookupMethodCache.computeIfAbsent(categoryName) { cat ->
             val pascal = cat
                 .split('_')
                 .filter { it.isNotBlank() }
@@ -179,12 +181,14 @@ object FitStrengthParser {
                     token.lowercase(Locale.US).replaceFirstChar { ch -> ch.titlecase(Locale.US) }
                 }
             val className = "com.garmin.fit.${pascal}ExerciseName"
-            try {
+            val resolved = try {
                 Class.forName(className).getMethod("getStringFromValue", Integer::class.java)
             } catch (_: Exception) {
                 null
             }
-        } ?: return null
+            MethodLookup(resolved)
+        }
+        val method = lookup.method ?: return null
 
         return try {
             val result = method.invoke(null, Integer.valueOf(subtypeId)) as? String
@@ -237,7 +241,7 @@ object FitStrengthParser {
             }
             ExtractResult.Failure("ZIP archive did not contain a .fit file")
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to extract FIT from ZIP: ${e.message}")
+            AppLog.w(TAG, "Failed to extract FIT from ZIP: ${e.message}")
             ExtractResult.Failure(e.message ?: "ZIP extraction failed")
         }
     }

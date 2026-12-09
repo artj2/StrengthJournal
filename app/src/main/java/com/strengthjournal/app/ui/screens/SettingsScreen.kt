@@ -1,5 +1,8 @@
 package com.strengthjournal.app.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -43,6 +48,8 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -52,18 +59,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.strengthjournal.app.BuildConfig
 import com.strengthjournal.app.R
+import com.strengthjournal.app.data.backup.BackupStorageHelper
+import com.strengthjournal.app.data.local.PreferencesRepository
 import com.strengthjournal.app.domain.model.ApiKeyDuration
 import com.strengthjournal.app.domain.model.ApiKeyExpiryState
 import com.strengthjournal.app.domain.model.DistanceUnit
@@ -73,6 +86,7 @@ import com.strengthjournal.app.domain.model.WeightUnit
 import com.strengthjournal.app.ui.components.ApiKeyExpiryBanner
 import com.strengthjournal.app.ui.util.Formatters
 import com.strengthjournal.app.ui.viewmodel.SettingsViewModel
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -88,6 +102,8 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val prefs = uiState.preferences
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     var showApiKeyDialog by remember { mutableStateOf(false) }
     var showRemoveKeyConfirm by remember { mutableStateOf(false) }
@@ -95,6 +111,7 @@ fun SettingsScreen(
     var showHiddenWorkoutsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
+        viewModel.refreshBackupInfo()
         viewModel.snackbarMessages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
@@ -405,7 +422,144 @@ fun SettingsScreen(
                     }
                 }
 
-                // 4. Hidden Workouts Card
+                // 4. Cloud Backup Card
+                val backupSettings = uiState.cloudBackupSettings
+                val estimatedBytes = uiState.estimatedBackupBytes
+                val quotaBytes = BackupStorageHelper.ANDROID_AUTO_BACKUP_QUOTA_BYTES
+                val isOverQuota = backupSettings.quotaExceeded ||
+                    (estimatedBytes != null && estimatedBytes > quotaBytes)
+
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_cloud_backup_section),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = backupSettings.enabled,
+                                onCheckedChange = { viewModel.setCloudBackupEnabled(it) }
+                            )
+                        }
+
+                        Text(
+                            text = stringResource(R.string.settings_cloud_backup_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        val sizeLine = if (estimatedBytes != null) {
+                            stringResource(
+                                R.string.settings_cloud_backup_size_format,
+                                Formatters.formatStorageSize(context, estimatedBytes),
+                                Formatters.formatStorageSize(context, quotaBytes)
+                            )
+                        } else {
+                            stringResource(R.string.settings_cloud_backup_calculating)
+                        }
+                        Text(
+                            text = sizeLine,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isOverQuota) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+
+                        if (isOverQuota) {
+                            val reportedBytes = if (backupSettings.quotaExceeded && backupSettings.lastExceededDataBytes > 0L) {
+                                backupSettings.lastExceededDataBytes
+                            } else {
+                                estimatedBytes ?: 0L
+                            }
+                            val reportedLimit = if (backupSettings.quotaExceeded && backupSettings.lastQuotaBytes > 0L) {
+                                backupSettings.lastQuotaBytes
+                            } else {
+                                quotaBytes
+                            }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.settings_cloud_backup_quota_warning,
+                                            Formatters.formatStorageSize(context, reportedBytes),
+                                            Formatters.formatStorageSize(context, reportedLimit)
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    OutlinedButton(
+                                        onClick = { viewModel.compactDatabase() },
+                                        enabled = !uiState.isCompactingDatabase
+                                    ) {
+                                        if (uiState.isCompactingDatabase) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(text = stringResource(R.string.compacting_database))
+                                        } else {
+                                            Text(text = stringResource(R.string.action_compact_database))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = when {
+                                backupSettings.enabled -> stringResource(R.string.settings_cloud_backup_on_info)
+                                backupSettings.hasEverBeenEnabled -> stringResource(R.string.settings_cloud_backup_off_cleared_info)
+                                else -> stringResource(R.string.settings_cloud_backup_off_default_info)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (backupSettings.enabled || backupSettings.hasEverBeenEnabled) {
+                            OutlinedButton(
+                                onClick = {
+                                    val opened = openAndroidBackupSettings(context)
+                                    if (!opened) {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                context.getString(R.string.cloud_backup_settings_unavailable)
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(text = stringResource(R.string.action_android_backup_settings))
+                            }
+                        }
+                    }
+                }
+
+                // 5. Hidden Workouts Card
                 OutlinedCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp)
@@ -560,6 +714,11 @@ private fun ApiKeyEntryDialog(
     var selectedDuration by remember { mutableStateOf(initialDuration) }
     var keyVisible by remember { mutableStateOf(false) }
 
+    val sanitizedKey = remember(apiKeyDraft) {
+        PreferencesRepository.sanitizeAndValidateApiKey(apiKeyDraft)
+    }
+    val hasInvalidCharacters = apiKeyDraft.isNotBlank() && sanitizedKey == null
+
     val calculatedExpiryEpochMs = remember(selectedDuration) {
         val zone = ZoneId.systemDefault()
         LocalDate.now(zone)
@@ -586,6 +745,24 @@ private fun ApiKeyEntryDialog(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(text = stringResource(R.string.api_key_input_label)) },
                     singleLine = true,
+                    isError = hasInvalidCharacters,
+                    supportingText = if (hasInvalidCharacters) {
+                        { Text(text = stringResource(R.string.api_key_invalid_characters_error)) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (sanitizedKey != null) {
+                                onSave(sanitizedKey, selectedDuration)
+                            }
+                        }
+                    ),
                     visualTransformation = if (keyVisible) {
                         VisualTransformation.None
                     } else {
@@ -641,8 +818,10 @@ private fun ApiKeyEntryDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(apiKeyDraft.trim(), selectedDuration) },
-                enabled = apiKeyDraft.trim().isNotEmpty()
+                onClick = {
+                    sanitizedKey?.let { onSave(it, selectedDuration) }
+                },
+                enabled = sanitizedKey != null
             ) {
                 Text(text = stringResource(R.string.action_save))
             }
@@ -703,4 +882,20 @@ private fun HiddenWorkoutsDialog(
             }
         }
     )
+}
+
+private fun openAndroidBackupSettings(context: Context): Boolean {
+    val candidates = listOf(
+        Intent(Settings.ACTION_PRIVACY_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS)
+    )
+    for (intent in candidates) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (launched) return true
+    }
+    return false
 }

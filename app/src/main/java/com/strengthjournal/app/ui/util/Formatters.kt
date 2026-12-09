@@ -21,33 +21,48 @@ object Formatters {
     private const val METERS_PER_MILE = 1609.344
     private const val FEET_PER_METER = 3.28084
 
-    private val shortDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
-    private val monthDayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-    private val shortMonthFormatter = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
-    private val yearOnlyFormatter = DateTimeFormatter.ofPattern("yyyy", Locale.getDefault())
-    private val workoutHeaderDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
-    private val dateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm", Locale.getDefault())
+    private class LocaleFormatters(val locale: Locale) {
+        val shortDate: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", locale)
+        val monthDay: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", locale)
+        val shortMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", locale)
+        val yearOnly: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy", locale)
+        val workoutHeaderDate: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", locale)
+        val dateTime: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm", locale)
+    }
+
+    @Volatile
+    private var cachedLocaleFormatters: LocaleFormatters? = null
+
+    private fun localeFormatters(): LocaleFormatters {
+        val currentLocale = Locale.getDefault()
+        val cached = cachedLocaleFormatters
+        if (cached != null && cached.locale == currentLocale) {
+            return cached
+        }
+        return LocaleFormatters(currentLocale).also { cachedLocaleFormatters = it }
+    }
 
     fun formatShortDate(epochMs: Long): String {
         return Instant.ofEpochMilli(epochMs)
             .atZone(ZoneId.systemDefault())
-            .format(shortDateFormatter)
+            .format(localeFormatters().shortDate)
     }
 
     fun formatWorkoutDate(epochMs: Long): String {
         return Instant.ofEpochMilli(epochMs)
             .atZone(ZoneId.systemDefault())
-            .format(workoutHeaderDateFormatter)
+            .format(localeFormatters().workoutHeaderDate)
     }
 
     fun formatLocalDateHeader(date: LocalDate): String {
-        return date.format(workoutHeaderDateFormatter)
+        return date.format(localeFormatters().workoutHeaderDate)
     }
 
     fun formatWeekRange(monday: LocalDate, sunday: LocalDate, currentYear: Int): String {
-        val locale = Locale.getDefault()
-        val monMonth = monday.format(shortMonthFormatter).uppercase(locale)
-        val sunMonth = sunday.format(shortMonthFormatter).uppercase(locale)
+        val formatters = localeFormatters()
+        val locale = formatters.locale
+        val monMonth = monday.format(formatters.shortMonth).uppercase(locale)
+        val sunMonth = sunday.format(formatters.shortMonth).uppercase(locale)
         val sameMonth = monday.month == sunday.month && monday.year == sunday.year
         val includeYear = monday.year != currentYear || sunday.year != currentYear
 
@@ -139,19 +154,36 @@ object Formatters {
     fun formatDateTime(epochMs: Long): String {
         return Instant.ofEpochMilli(epochMs)
             .atZone(ZoneId.systemDefault())
-            .format(dateTimeFormatter)
+            .format(localeFormatters().dateTime)
     }
 
     fun formatExerciseDirectoryDate(
         epochMs: Long,
         zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
+        val formatters = localeFormatters()
         val date = Instant.ofEpochMilli(epochMs).atZone(zoneId).toLocalDate()
         val twelveMonthsAgo = LocalDate.now(zoneId).minusMonths(12)
         return if (date.isBefore(twelveMonthsAgo)) {
-            date.format(yearOnlyFormatter)
+            date.format(formatters.yearOnly)
         } else {
-            date.format(monthDayFormatter)
+            date.format(formatters.monthDay)
+        }
+    }
+
+    fun formatStorageSize(context: Context, bytes: Long): String {
+        val safeBytes = bytes.coerceAtLeast(0L)
+        return when {
+            safeBytes < 1024L -> context.getString(R.string.storage_size_kb_format, 1)
+            safeBytes < 1024L * 1024L -> {
+                val kb = ((safeBytes + 512L) / 1024L).coerceAtLeast(1L).toInt()
+                context.getString(R.string.storage_size_kb_format, kb)
+            }
+            else -> {
+                val mb = safeBytes.toDouble() / (1024.0 * 1024.0)
+                val formatted = String.format(Locale.getDefault(), "%.1f", mb)
+                context.getString(R.string.storage_size_mb_format, formatted)
+            }
         }
     }
 

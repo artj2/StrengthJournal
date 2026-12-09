@@ -433,7 +433,7 @@ private fun CompactNavigationBar(
                     ) {
                         Icon(
                             imageVector = tab.icon,
-                            contentDescription = label,
+                            contentDescription = null,
                             tint = iconTint,
                             modifier = Modifier.size(24.dp)
                         )

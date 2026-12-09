@@ -3,9 +3,7 @@ package com.strengthjournal.app.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.strengthjournal.app.R
 import com.strengthjournal.app.StrengthJournalApplication
-import com.strengthjournal.app.data.repository.SyncResult
 import com.strengthjournal.app.domain.ActivityTypeVisuals
 import com.strengthjournal.app.domain.model.ActivityTypeFilterOption
 import com.strengthjournal.app.domain.model.ApiKeyExpiryState
@@ -13,12 +11,15 @@ import com.strengthjournal.app.domain.model.DistanceUnit
 import com.strengthjournal.app.domain.model.TrainingLogActivity
 import com.strengthjournal.app.domain.model.TrainingLogDay
 import com.strengthjournal.app.domain.model.TrainingLogWeek
+import com.strengthjournal.app.ui.util.ErrorMessageMapper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -94,11 +95,13 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
             apiKeyExpiryState = prefs.expiryState,
             distanceUnit = prefs.distanceUnit
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = TrainingLogUiState()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = TrainingLogUiState()
+        )
 
     fun toggleFilterOpen() {
         isFilterOpen.value = !isFilterOpen.value
@@ -125,23 +128,7 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
         if (repository.isSyncing.value) return
         viewModelScope.launch {
             val app = getApplication<Application>()
-            val message = when (val result = repository.synchroniseNewWorkouts()) {
-                is SyncResult.Success -> when {
-                    result.addedCount > 0 -> app.resources.getQuantityString(
-                        R.plurals.sync_result_added,
-                        result.addedCount,
-                        result.addedCount
-                    )
-                    result.totalInRange == 0 -> app.getString(R.string.sync_result_none_in_range)
-                    else -> app.getString(R.string.sync_result_up_to_date)
-                }
-                SyncResult.AlreadyInProgress -> app.getString(R.string.sync_error_already_in_progress)
-                SyncResult.NoApiKey -> app.getString(R.string.sync_error_no_api_key)
-                SyncResult.KeyExpiredOrInvalid -> app.getString(R.string.sync_error_key_expired)
-                SyncResult.AccessDenied -> app.getString(R.string.sync_error_access_denied)
-                is SyncResult.NetworkError -> app.getString(R.string.sync_error_network, result.detail)
-                is SyncResult.Failure -> app.getString(R.string.sync_error_generic, result.detail)
-            }
+            val message = ErrorMessageMapper.formatSyncResult(app, repository.synchroniseNewWorkouts())
             _snackbarMessages.trySend(message)
         }
     }

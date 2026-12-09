@@ -1,19 +1,35 @@
 package com.strengthjournal.app
 
 import android.app.Application
+import com.strengthjournal.app.data.backup.BackupSettingsStore
 import com.strengthjournal.app.data.local.PreferencesRepository
 import com.strengthjournal.app.data.local.StrengthJournalDatabase
 import com.strengthjournal.app.data.remote.GarminPersonalApiClient
 import com.strengthjournal.app.data.repository.StrengthJournalRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class StrengthJournalApplication : Application() {
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    lateinit var database: StrengthJournalDatabase
+        private set
+
+    lateinit var backupSettingsStore: BackupSettingsStore
+        private set
+
     lateinit var repository: StrengthJournalRepository
         private set
 
     override fun onCreate() {
         super.onCreate()
-        val database = StrengthJournalDatabase.getInstance(this)
-        val preferencesRepository = PreferencesRepository(this)
+        database = StrengthJournalDatabase.getInstance(this)
+        backupSettingsStore = BackupSettingsStore(this)
+        val preferencesRepository = PreferencesRepository(
+            context = this,
+            appScope = applicationScope
+        )
         val apiClient = GarminPersonalApiClient()
         repository = StrengthJournalRepository(
             context = this,
