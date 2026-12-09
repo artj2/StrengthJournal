@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.strengthjournal.app.domain.model.ApiKeyDuration
+import com.strengthjournal.app.domain.model.DistanceUnit
 import com.strengthjournal.app.domain.model.SyncRangePreset
 import com.strengthjournal.app.domain.model.UserPreferences
 import com.strengthjournal.app.domain.model.WeightUnit
@@ -36,6 +37,7 @@ class PreferencesRepository(private val context: Context) {
         val API_KEY_DURATION_DAYS = intPreferencesKey("api_key_duration_days")
         val API_KEY_EXPIRES_AT_MS = longPreferencesKey("api_key_expires_at_ms")
         val WEIGHT_UNIT = stringPreferencesKey("weight_unit")
+        val DISTANCE_UNIT = stringPreferencesKey("distance_unit")
         val SYNC_RANGE_PRESET = stringPreferencesKey("sync_range_preset")
         val SYNC_START_EPOCH_MS = longPreferencesKey("sync_start_epoch_ms")
         val LAST_SYNCED_EPOCH_MS = longPreferencesKey("last_synced_epoch_ms")
@@ -52,6 +54,10 @@ class PreferencesRepository(private val context: Context) {
             ?.let { runCatching { WeightUnit.valueOf(it) }.getOrNull() }
             ?: WeightUnit.KG
 
+        val distanceUnit = settings[Keys.DISTANCE_UNIT]
+            ?.let { runCatching { DistanceUnit.valueOf(it) }.getOrNull() }
+            ?: DistanceUnit.KM
+
         val preset = settings[Keys.SYNC_RANGE_PRESET]
             ?.let { runCatching { SyncRangePreset.valueOf(it) }.getOrNull() }
             ?: SyncRangePreset.MONTHS_6
@@ -66,6 +72,7 @@ class PreferencesRepository(private val context: Context) {
             apiKeyDurationDays = if (hasValidKey) settings[Keys.API_KEY_DURATION_DAYS] else null,
             apiKeyExpiresAtEpochMs = if (hasValidKey) settings[Keys.API_KEY_EXPIRES_AT_MS] else null,
             weightUnit = unit,
+            distanceUnit = distanceUnit,
             syncRangePreset = preset,
             syncStartEpochMs = syncStartMs,
             lastSyncedEpochMs = settings[Keys.LAST_SYNCED_EPOCH_MS]
@@ -115,6 +122,12 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setWeightUnit(unit: WeightUnit) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.WEIGHT_UNIT] = unit.name
+        }
+    }
+
+    suspend fun setDistanceUnit(unit: DistanceUnit) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.DISTANCE_UNIT] = unit.name
         }
     }
 

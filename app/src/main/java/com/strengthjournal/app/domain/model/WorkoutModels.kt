@@ -78,6 +78,7 @@ data class UserPreferences(
     val apiKeyDurationDays: Int?,
     val apiKeyExpiresAtEpochMs: Long?,
     val weightUnit: WeightUnit,
+    val distanceUnit: DistanceUnit = DistanceUnit.KM,
     val syncRangePreset: SyncRangePreset,
     val syncStartEpochMs: Long,
     val lastSyncedEpochMs: Long?

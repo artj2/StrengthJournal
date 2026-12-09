@@ -50,7 +50,6 @@ class WorkoutsViewModel(application: Application) : AndroidViewModel(application
     private val routineFilterQuery = MutableStateFlow("")
     private val selectedRoutines = MutableStateFlow<Set<String>>(emptySet())
     private val isRoutineFilterMode = MutableStateFlow(false)
-    private val isSyncing = MutableStateFlow(false)
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
@@ -73,7 +72,7 @@ class WorkoutsViewModel(application: Application) : AndroidViewModel(application
         repository.observeVisibleWorkouts(),
         repository.userPreferences,
         filterInputsFlow,
-        isSyncing
+        repository.isSyncing
     ) { allWorkouts, prefs, filter, syncing ->
         val routineCounts = allWorkouts
             .groupingBy { it.routineName }
@@ -174,30 +173,25 @@ class WorkoutsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun synchronise() {
-        if (isSyncing.value) return
+        if (repository.isSyncing.value) return
         viewModelScope.launch {
-            isSyncing.value = true
-            try {
-                val app = getApplication<Application>()
-                val message = when (val result = repository.synchroniseNewWorkouts()) {
-                    is SyncResult.Success -> when {
-                        result.addedCount > 0 -> app.resources.getQuantityString(
-                            R.plurals.sync_result_added,
-                            result.addedCount,
-                            result.addedCount
-                        )
-                        result.totalInRange == 0 -> app.getString(R.string.sync_result_none_in_range)
-                        else -> app.getString(R.string.sync_result_up_to_date)
-                    }
-                    SyncResult.NoApiKey -> app.getString(R.string.sync_error_no_api_key)
-                    SyncResult.KeyExpiredOrInvalid -> app.getString(R.string.sync_error_key_expired)
-                    is SyncResult.NetworkError -> app.getString(R.string.sync_error_network, result.detail)
-                    is SyncResult.Failure -> app.getString(R.string.sync_error_generic, result.detail)
+            val app = getApplication<Application>()
+            val message = when (val result = repository.synchroniseNewWorkouts()) {
+                is SyncResult.Success -> when {
+                    result.addedCount > 0 -> app.resources.getQuantityString(
+                        R.plurals.sync_result_added,
+                        result.addedCount,
+                        result.addedCount
+                    )
+                    result.totalInRange == 0 -> app.getString(R.string.sync_result_none_in_range)
+                    else -> app.getString(R.string.sync_result_up_to_date)
                 }
-                _snackbarMessages.tryEmit(message)
-            } finally {
-                isSyncing.value = false
+                SyncResult.NoApiKey -> app.getString(R.string.sync_error_no_api_key)
+                SyncResult.KeyExpiredOrInvalid -> app.getString(R.string.sync_error_key_expired)
+                is SyncResult.NetworkError -> app.getString(R.string.sync_error_network, result.detail)
+                is SyncResult.Failure -> app.getString(R.string.sync_error_generic, result.detail)
             }
+            _snackbarMessages.tryEmit(message)
         }
     }
 }

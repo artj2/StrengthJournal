@@ -7,14 +7,17 @@ import com.strengthjournal.app.data.local.dao.StrengthJournalDao
 import com.strengthjournal.app.data.local.entity.ExerciseMuscleOverrideEntity
 import com.strengthjournal.app.data.local.entity.ExerciseNoteEntity
 import com.strengthjournal.app.data.local.entity.ExerciseSetEntity
+import com.strengthjournal.app.data.local.entity.GarminActivityEntity
 import com.strengthjournal.app.data.local.entity.WorkoutEntity
 import com.strengthjournal.app.data.local.entity.WorkoutNoteEntity
 import com.strengthjournal.app.data.remote.ExerciseNameFormatter
 import com.strengthjournal.app.data.remote.GarminApiException
 import com.strengthjournal.app.data.remote.GarminPersonalApiClient
 import com.strengthjournal.app.data.remote.RemoteExerciseSet
+import com.strengthjournal.app.domain.ActivityTypeVisuals
 import com.strengthjournal.app.domain.ExerciseMuscleClassifier
 import com.strengthjournal.app.domain.model.ApiKeyDuration
+import com.strengthjournal.app.domain.model.DistanceUnit
 import com.strengthjournal.app.domain.model.ExerciseBlock
 import com.strengthjournal.app.domain.model.ExerciseDirectoryItem
 import com.strengthjournal.app.domain.model.ExerciseHistorySession
@@ -23,14 +26,20 @@ import com.strengthjournal.app.domain.model.HiddenWorkoutItem
 import com.strengthjournal.app.domain.model.LastExerciseSessionStats
 import com.strengthjournal.app.domain.model.MuscleGroup
 import com.strengthjournal.app.domain.model.SyncRangePreset
+import com.strengthjournal.app.domain.model.TrainingLogActivity
 import com.strengthjournal.app.domain.model.UserPreferences
 import com.strengthjournal.app.domain.model.WeightUnit
 import com.strengthjournal.app.domain.model.WorkoutDetail
 import com.strengthjournal.app.domain.model.WorkoutSummary
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 sealed interface SyncResult {
@@ -55,6 +64,55 @@ class StrengthJournalRepository(
     private val apiClient: GarminPersonalApiClient
 ) {
     val userPreferences: Flow<UserPreferences> = preferencesRepository.userPreferencesFlow
+
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    fun observeTrainingLogActivities(): Flow<List<TrainingLogActivity>> {
+        return combine(
+            dao.observeVisibleWorkouts(),
+            dao.observeGarminActivities()
+        ) { visibleWorkouts, garminActivities ->
+            val zone = ZoneId.systemDefault()
+            val strengthItems = visibleWorkouts.map { item ->
+                val distinctExerciseCount = item.sets.map { it.exerciseKey }.distinct().size
+                TrainingLogActivity(
+                    activityId = item.workout.garminActivityId,
+                    name = item.workout.routineName,
+                    rawTypeKey = "strength_training",
+                    canonicalTypeKey = ActivityTypeVisuals.TYPE_STRENGTH,
+                    isStrength = true,
+                    startTimeEpochMs = item.workout.startTimeEpochMs,
+                    localDate = Instant.ofEpochMilli(item.workout.startTimeEpochMs)
+                        .atZone(zone)
+                        .toLocalDate(),
+                    durationSeconds = item.workout.durationSeconds,
+                    exerciseCount = distinctExerciseCount
+                )
+            }
+            val otherItems = garminActivities.map { act ->
+                TrainingLogActivity(
+                    activityId = act.garminActivityId,
+                    name = act.activityName,
+                    rawTypeKey = act.activityTypeKey,
+                    canonicalTypeKey = ActivityTypeVisuals.canonicalize(act.activityTypeKey),
+                    isStrength = false,
+                    startTimeEpochMs = act.startTimeEpochMs,
+                    localDate = Instant.ofEpochMilli(act.startTimeEpochMs)
+                        .atZone(zone)
+                        .toLocalDate(),
+                    durationSeconds = act.durationSeconds,
+                    distanceMeters = act.distanceMeters,
+                    averageSpeedMps = act.averageSpeedMps,
+                    averageHr = act.averageHr,
+                    maxHr = act.maxHr,
+                    elevationGainMeters = act.elevationGainMeters,
+                    calories = act.calories
+                )
+            }
+            (strengthItems + otherItems).sortedByDescending { it.startTimeEpochMs }
+        }
+    }
 
     fun observeVisibleWorkouts(): Flow<List<WorkoutSummary>> {
         return dao.observeVisibleWorkouts().map { list ->
@@ -284,50 +342,84 @@ class StrengthJournalRepository(
     }
 
     suspend fun synchroniseNewWorkouts(): SyncResult {
-        val apiKey = preferencesRepository.getDecryptedApiKey()
-            ?: return SyncResult.NoApiKey
+        if (!_isSyncing.compareAndSet(false, true)) {
+            return SyncResult.Success(addedCount = 0, totalInRange = 0)
+        }
+        try {
+            val apiKey = preferencesRepository.getDecryptedApiKey()
+                ?: return SyncResult.NoApiKey
 
-        val prefs = preferencesRepository.userPreferencesFlow.first()
-        val defaultRoutineName = context.getString(R.string.default_routine_name)
-        val fallbackExerciseName = context.getString(R.string.unknown_exercise_name)
+            val prefs = preferencesRepository.userPreferencesFlow.first()
+            val defaultRoutineName = context.getString(R.string.default_routine_name)
+            val defaultActivityName = context.getString(R.string.activity_type_other)
+            val fallbackExerciseName = context.getString(R.string.unknown_exercise_name)
 
-        return try {
-            val remoteSummaries = apiClient.fetchStrengthActivitiesSince(
-                apiKey = apiKey,
-                sinceEpochMs = prefs.syncStartEpochMs,
-                defaultRoutineName = defaultRoutineName
-            )
-            val knownIds = dao.getAllKnownWorkoutIds().toHashSet()
-            val newActivities = remoteSummaries.filter { it.activityId !in knownIds }
-
-            val nowMs = System.currentTimeMillis()
-            var addedCount = 0
-            for (summary in newActivities) {
-                val remoteSets = apiClient.fetchExerciseSets(apiKey, summary.activityId)
-                val setEntities = buildChronologicalSetEntities(
-                    workoutId = summary.activityId,
-                    remoteSets = remoteSets,
-                    fallbackExerciseName = fallbackExerciseName
+            return try {
+                val remoteActivities = apiClient.fetchAllActivitiesSince(
+                    apiKey = apiKey,
+                    sinceEpochMs = prefs.syncStartEpochMs,
+                    defaultRoutineName = defaultRoutineName,
+                    defaultActivityName = defaultActivityName
                 )
-                val workoutEntity = WorkoutEntity(
-                    garminActivityId = summary.activityId,
-                    routineName = summary.routineName,
-                    startTimeEpochMs = summary.startTimeEpochMs,
-                    durationSeconds = summary.durationSeconds,
-                    isHidden = false,
-                    syncedAtEpochMs = nowMs
-                )
-                dao.saveNewWorkout(workoutEntity, setEntities)
-                addedCount++
+                val knownStrengthIds = dao.getAllKnownWorkoutIds().toHashSet()
+                val knownOtherIds = dao.getAllKnownGarminActivityIds().toHashSet()
+
+                val newStrength = remoteActivities.filter { it.isStrength && it.activityId !in knownStrengthIds }
+                val newOther = remoteActivities.filter { !it.isStrength && it.activityId !in knownOtherIds }
+
+                val nowMs = System.currentTimeMillis()
+                var addedCount = 0
+
+                if (newOther.isNotEmpty()) {
+                    val otherEntities = newOther.map { act ->
+                        GarminActivityEntity(
+                            garminActivityId = act.activityId,
+                            activityName = act.activityName,
+                            activityTypeKey = act.activityTypeKey,
+                            startTimeEpochMs = act.startTimeEpochMs,
+                            durationSeconds = act.durationSeconds,
+                            distanceMeters = act.distanceMeters,
+                            averageSpeedMps = act.averageSpeedMps,
+                            averageHr = act.averageHr,
+                            maxHr = act.maxHr,
+                            elevationGainMeters = act.elevationGainMeters,
+                            calories = act.calories,
+                            syncedAtEpochMs = nowMs
+                        )
+                    }
+                    dao.insertGarminActivitiesIgnore(otherEntities)
+                    addedCount += otherEntities.size
+                }
+
+                for (summary in newStrength) {
+                    val remoteSets = apiClient.fetchExerciseSets(apiKey, summary.activityId)
+                    val setEntities = buildChronologicalSetEntities(
+                        workoutId = summary.activityId,
+                        remoteSets = remoteSets,
+                        fallbackExerciseName = fallbackExerciseName
+                    )
+                    val workoutEntity = WorkoutEntity(
+                        garminActivityId = summary.activityId,
+                        routineName = summary.activityName,
+                        startTimeEpochMs = summary.startTimeEpochMs,
+                        durationSeconds = summary.durationSeconds,
+                        isHidden = false,
+                        syncedAtEpochMs = nowMs
+                    )
+                    dao.saveNewWorkout(workoutEntity, setEntities)
+                    addedCount++
+                }
+                preferencesRepository.setLastSyncedEpochMs(nowMs)
+                SyncResult.Success(addedCount = addedCount, totalInRange = remoteActivities.size)
+            } catch (_: GarminApiException.Unauthorized) {
+                SyncResult.KeyExpiredOrInvalid
+            } catch (e: GarminApiException.Network) {
+                SyncResult.NetworkError(e.message ?: "Network error")
+            } catch (e: Exception) {
+                SyncResult.Failure(e.message ?: "Unknown error")
             }
-            preferencesRepository.setLastSyncedEpochMs(nowMs)
-            SyncResult.Success(addedCount = addedCount, totalInRange = remoteSummaries.size)
-        } catch (_: GarminApiException.Unauthorized) {
-            SyncResult.KeyExpiredOrInvalid
-        } catch (e: GarminApiException.Network) {
-            SyncResult.NetworkError(e.message ?: "Network error")
-        } catch (e: Exception) {
-            SyncResult.Failure(e.message ?: "Unknown error")
+        } finally {
+            _isSyncing.value = false
         }
     }
 
@@ -427,6 +519,10 @@ class StrengthJournalRepository(
 
     suspend fun setWeightUnit(unit: WeightUnit) {
         preferencesRepository.setWeightUnit(unit)
+    }
+
+    suspend fun setDistanceUnit(unit: DistanceUnit) {
+        preferencesRepository.setDistanceUnit(unit)
     }
 
     suspend fun setSyncRangePreset(preset: SyncRangePreset) {

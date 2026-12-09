@@ -66,6 +66,7 @@ import com.strengthjournal.app.BuildConfig
 import com.strengthjournal.app.R
 import com.strengthjournal.app.domain.model.ApiKeyDuration
 import com.strengthjournal.app.domain.model.ApiKeyExpiryState
+import com.strengthjournal.app.domain.model.DistanceUnit
 import com.strengthjournal.app.domain.model.HiddenWorkoutItem
 import com.strengthjournal.app.domain.model.SyncRangePreset
 import com.strengthjournal.app.domain.model.WeightUnit
@@ -369,6 +370,35 @@ fun SettingsScreen(
                                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
                                 ) {
                                     Text(text = stringResource(R.string.unit_lbs))
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_distance_unit_label),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            SingleChoiceSegmentedButtonRow {
+                                SegmentedButton(
+                                    selected = prefs.distanceUnit == DistanceUnit.KM,
+                                    onClick = { viewModel.setDistanceUnit(DistanceUnit.KM) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                                ) {
+                                    Text(text = stringResource(R.string.unit_km))
+                                }
+                                SegmentedButton(
+                                    selected = prefs.distanceUnit == DistanceUnit.MI,
+                                    onClick = { viewModel.setDistanceUnit(DistanceUnit.MI) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                                ) {
+                                    Text(text = stringResource(R.string.unit_mi))
                                 }
                             }
                         }

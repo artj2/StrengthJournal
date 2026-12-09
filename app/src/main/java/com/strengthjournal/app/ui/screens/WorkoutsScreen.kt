@@ -34,7 +34,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -100,26 +99,20 @@ fun WorkoutsScreen(
             TopAppBar(
                 title = { Text(text = stringResource(R.string.app_name)) },
                 actions = {
-                    FilledTonalButton(
+                    IconButton(
                         onClick = { viewModel.synchronise() },
-                        enabled = !uiState.isSyncing,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        enabled = !uiState.isSyncing
                     ) {
                         if (uiState.isSyncing) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = stringResource(R.string.syncing_in_progress))
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Sync,
-                                contentDescription = stringResource(R.string.cd_sync),
-                                modifier = Modifier.size(18.dp)
+                                contentDescription = stringResource(R.string.cd_sync)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = stringResource(R.string.action_synchronise))
                         }
                     }
                     IconButton(onClick = onOpenSettings) {

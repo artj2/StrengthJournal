@@ -2,6 +2,7 @@ package com.strengthjournal.app.ui.util
 
 import android.content.Context
 import com.strengthjournal.app.R
+import com.strengthjournal.app.domain.model.DistanceUnit
 import com.strengthjournal.app.domain.model.ExerciseSetItem
 import com.strengthjournal.app.domain.model.LastExerciseSessionStats
 import com.strengthjournal.app.domain.model.WeightUnit
@@ -16,9 +17,13 @@ import kotlin.math.roundToInt
 object Formatters {
     private const val GRAMS_PER_KG = 1000.0
     private const val GRAMS_PER_LB = 453.59237
+    private const val METERS_PER_KM = 1000.0
+    private const val METERS_PER_MILE = 1609.344
+    private const val FEET_PER_METER = 3.28084
 
     private val shortDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
     private val monthDayFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    private val shortMonthFormatter = DateTimeFormatter.ofPattern("MMM", Locale.getDefault())
     private val yearOnlyFormatter = DateTimeFormatter.ofPattern("yyyy", Locale.getDefault())
     private val workoutHeaderDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
     private val dateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm", Locale.getDefault())
@@ -33,6 +38,102 @@ object Formatters {
         return Instant.ofEpochMilli(epochMs)
             .atZone(ZoneId.systemDefault())
             .format(workoutHeaderDateFormatter)
+    }
+
+    fun formatLocalDateHeader(date: LocalDate): String {
+        return date.format(workoutHeaderDateFormatter)
+    }
+
+    fun formatWeekRange(monday: LocalDate, sunday: LocalDate, currentYear: Int): String {
+        val locale = Locale.getDefault()
+        val monMonth = monday.format(shortMonthFormatter).uppercase(locale)
+        val sunMonth = sunday.format(shortMonthFormatter).uppercase(locale)
+        val sameMonth = monday.month == sunday.month && monday.year == sunday.year
+        val includeYear = monday.year != currentYear || sunday.year != currentYear
+
+        return when {
+            sameMonth && !includeYear -> "${monday.dayOfMonth} - ${sunday.dayOfMonth} $sunMonth"
+            sameMonth && includeYear -> "${monday.dayOfMonth} - ${sunday.dayOfMonth} $sunMonth ${sunday.year}"
+            monday.year != sunday.year ->
+                "${monday.dayOfMonth} $monMonth ${monday.year} - ${sunday.dayOfMonth} $sunMonth ${sunday.year}"
+            includeYear ->
+                "${monday.dayOfMonth} $monMonth - ${sunday.dayOfMonth} $sunMonth ${sunday.year}"
+            else -> "${monday.dayOfMonth} $monMonth - ${sunday.dayOfMonth} $sunMonth"
+        }
+    }
+
+    fun formatWeeklyDuration(context: Context, totalSeconds: Double): String {
+        val totalMinutes = (totalSeconds / 60.0).roundToInt().coerceAtLeast(0)
+        val hours = totalMinutes / 60
+        val mins = totalMinutes % 60
+        return context.getString(R.string.weekly_duration_format, hours, mins)
+    }
+
+    fun formatActivityDuration(context: Context, durationSeconds: Double): String {
+        val totalSec = durationSeconds.roundToInt().coerceAtLeast(0)
+        val hours = totalSec / 3600
+        val mins = (totalSec % 3600) / 60
+        val secs = totalSec % 60
+        return when {
+            hours > 0 -> context.getString(R.string.activity_duration_hms_format, hours, mins, secs)
+            mins > 0 -> context.getString(R.string.activity_duration_ms_format, mins, secs)
+            else -> context.getString(R.string.duration_seconds_format, secs.coerceAtLeast(1))
+        }
+    }
+
+    fun formatDistance(context: Context, distanceMeters: Double, unit: DistanceUnit): String {
+        val value = when (unit) {
+            DistanceUnit.KM -> distanceMeters / METERS_PER_KM
+            DistanceUnit.MI -> distanceMeters / METERS_PER_MILE
+        }
+        val formatted = if (value < 10.0) {
+            String.format(Locale.getDefault(), "%.2f", value)
+        } else {
+            String.format(Locale.getDefault(), "%.1f", value)
+        }
+        return when (unit) {
+            DistanceUnit.KM -> context.getString(R.string.distance_km_format, formatted)
+            DistanceUnit.MI -> context.getString(R.string.distance_mi_format, formatted)
+        }
+    }
+
+    fun formatPace(context: Context, averageSpeedMps: Double, unit: DistanceUnit): String? {
+        if (averageSpeedMps <= 0.05) return null
+        val metersPerUnit = when (unit) {
+            DistanceUnit.KM -> METERS_PER_KM
+            DistanceUnit.MI -> METERS_PER_MILE
+        }
+        val secondsPerUnit = (metersPerUnit / averageSpeedMps).roundToInt()
+        if (secondsPerUnit <= 0 || secondsPerUnit > 3600 * 3) return null
+        val mins = secondsPerUnit / 60
+        val secs = secondsPerUnit % 60
+        return when (unit) {
+            DistanceUnit.KM -> context.getString(R.string.pace_km_format, mins, secs)
+            DistanceUnit.MI -> context.getString(R.string.pace_mi_format, mins, secs)
+        }
+    }
+
+    fun formatSpeed(context: Context, averageSpeedMps: Double, unit: DistanceUnit): String? {
+        if (averageSpeedMps <= 0.05) return null
+        val value = when (unit) {
+            DistanceUnit.KM -> averageSpeedMps * 3.6
+            DistanceUnit.MI -> averageSpeedMps * 2.23693629
+        }
+        val formatted = String.format(Locale.getDefault(), "%.1f", value)
+        return when (unit) {
+            DistanceUnit.KM -> context.getString(R.string.speed_kmh_format, formatted)
+            DistanceUnit.MI -> context.getString(R.string.speed_mph_format, formatted)
+        }
+    }
+
+    fun formatElevation(context: Context, elevationGainMeters: Double, unit: DistanceUnit): String {
+        return when (unit) {
+            DistanceUnit.KM -> context.getString(R.string.elevation_m_format, elevationGainMeters.roundToInt())
+            DistanceUnit.MI -> context.getString(
+                R.string.elevation_ft_format,
+                (elevationGainMeters * FEET_PER_METER).roundToInt()
+            )
+        }
     }
 
     fun formatDateTime(epochMs: Long): String {

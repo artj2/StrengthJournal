@@ -10,6 +10,11 @@ enum class WeightUnit {
     LBS
 }
 
+enum class DistanceUnit {
+    KM,
+    MI
+}
+
 enum class ApiKeyDuration(val days: Int) {
     DAYS_30(30),
     DAYS_90(90),
