@@ -301,7 +301,7 @@ private fun CompactNavigationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(NavigationBarDefaults.windowInsets)
-                .height(54.dp)
+                .height(60.dp)
                 .selectableGroup(),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -322,7 +322,7 @@ private fun CompactNavigationBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .height(54.dp)
+                        .height(60.dp)
                         .selectable(
                             selected = selected,
                             onClick = { onTabSelected(tab.index) },
@@ -334,8 +334,8 @@ private fun CompactNavigationBar(
                     Box(
                         modifier = Modifier
                             .width(64.dp)
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(15.dp))
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .background(
                                 if (selected) {
                                     MaterialTheme.colorScheme.secondaryContainer
@@ -352,7 +352,7 @@ private fun CompactNavigationBar(
                             modifier = Modifier.size(24.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
