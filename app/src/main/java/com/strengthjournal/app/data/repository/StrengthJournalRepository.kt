@@ -2,6 +2,7 @@ package com.strengthjournal.app.data.repository
 
 import android.content.Context
 import com.strengthjournal.app.R
+import com.strengthjournal.app.data.local.ApiKeyLoadResult
 import com.strengthjournal.app.data.local.PreferencesRepository
 import com.strengthjournal.app.data.local.dao.StrengthJournalDao
 import com.strengthjournal.app.data.local.entity.ExerciseMuscleOverrideEntity
@@ -32,13 +33,16 @@ import com.strengthjournal.app.domain.model.UserPreferences
 import com.strengthjournal.app.domain.model.WeightUnit
 import com.strengthjournal.app.domain.model.WorkoutDetail
 import com.strengthjournal.app.domain.model.WorkoutSummary
+import com.strengthjournal.app.util.AppLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.ZoneId
@@ -48,20 +52,29 @@ sealed interface SyncResult {
     data class Success(val addedCount: Int, val totalInRange: Int) : SyncResult
     data object AlreadyInProgress : SyncResult
     data object NoApiKey : SyncResult
+    data object KeyInvalidated : SyncResult
+    data object KeyTemporarilyLocked : SyncResult
     data object KeyExpiredOrInvalid : SyncResult
     data object AccessDenied : SyncResult
-    data class NetworkError(val detail: String) : SyncResult
-    data class Failure(val detail: String) : SyncResult
+    data object RateLimited : SyncResult
+    data class ServerError(val statusCode: Int) : SyncResult
+    data object NetworkError : SyncResult
+    data object UnexpectedError : SyncResult
 }
 
 sealed interface SingleActionResult {
     data object Success : SingleActionResult
     data object NoApiKey : SingleActionResult
+    data object KeyInvalidated : SingleActionResult
+    data object KeyTemporarilyLocked : SingleActionResult
     data object KeyExpiredOrInvalid : SingleActionResult
     data object AccessDenied : SingleActionResult
     data object SetsUnavailable : SingleActionResult
     data object SyncInProgress : SingleActionResult
-    data class Failure(val detail: String) : SingleActionResult
+    data object RateLimited : SingleActionResult
+    data class ServerError(val statusCode: Int) : SingleActionResult
+    data object NetworkError : SingleActionResult
+    data object UnexpectedError : SingleActionResult
 }
 
 class StrengthJournalRepository(
@@ -118,7 +131,7 @@ class StrengthJournalRepository(
                 )
             }
             (strengthItems + otherItems).sortedByDescending { it.startTimeEpochMs }
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     fun observeVisibleWorkouts(): Flow<List<WorkoutSummary>> {
@@ -142,7 +155,7 @@ class StrengthJournalRepository(
                     hasNote = !item.note?.noteText.isNullOrBlank()
                 )
             }
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     fun observeWorkoutDetail(workoutId: Long): Flow<WorkoutDetail?> {
@@ -176,7 +189,7 @@ class StrengthJournalRepository(
                 noteText = detail.note?.noteText?.takeIf { it.isNotBlank() },
                 blocks = blocks
             )
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     fun observeExerciseHistory(exerciseKey: String): Flow<List<ExerciseHistorySession>> {
@@ -205,7 +218,7 @@ class StrengthJournalRepository(
                     }
                 )
             }
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     fun observeExerciseNote(exerciseKey: String): Flow<String?> {
@@ -253,7 +266,7 @@ class StrengthJournalRepository(
                     )
                 }
                 .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.exerciseName })
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     private fun computeLastSessionStats(
@@ -345,7 +358,7 @@ class StrengthJournalRepository(
                     startTimeEpochMs = w.startTimeEpochMs
                 )
             }
-        }
+        }.flowOn(Dispatchers.Default)
     }
 
     suspend fun synchroniseNewWorkouts(): SyncResult {
@@ -353,8 +366,12 @@ class StrengthJournalRepository(
             return SyncResult.AlreadyInProgress
         }
         try {
-            val apiKey = preferencesRepository.getDecryptedApiKey()
-                ?: return SyncResult.NoApiKey
+            val apiKey = when (val keyResult = preferencesRepository.getDecryptedApiKeyResult()) {
+                is ApiKeyLoadResult.Valid -> keyResult.apiKey
+                ApiKeyLoadResult.NotConfigured -> return SyncResult.NoApiKey
+                ApiKeyLoadResult.PermanentlyInvalidated -> return SyncResult.KeyInvalidated
+                ApiKeyLoadResult.TemporarilyUnavailable -> return SyncResult.KeyTemporarilyLocked
+            }
 
             val prefs = preferencesRepository.userPreferencesFlow.first()
             val defaultRoutineName = context.getString(R.string.default_routine_name)
@@ -438,10 +455,14 @@ class StrengthJournalRepository(
                 SyncResult.KeyExpiredOrInvalid
             } catch (_: GarminApiException.Forbidden) {
                 SyncResult.AccessDenied
+            } catch (e: GarminApiException.Server) {
+                if (e.code == 429) SyncResult.RateLimited else SyncResult.ServerError(e.code)
             } catch (e: GarminApiException.Network) {
-                SyncResult.NetworkError(e.message ?: "Network error")
+                AppLog.w(TAG, "Sync network error", e)
+                SyncResult.NetworkError
             } catch (e: Exception) {
-                SyncResult.Failure(e.message ?: "Unknown error")
+                AppLog.w(TAG, "Unexpected sync error: ${e::class.java.simpleName}", e)
+                SyncResult.UnexpectedError
             }
         } finally {
             _isSyncing.value = false
@@ -453,8 +474,12 @@ class StrengthJournalRepository(
             return SingleActionResult.SyncInProgress
         }
         try {
-            val apiKey = preferencesRepository.getDecryptedApiKey()
-                ?: return SingleActionResult.NoApiKey
+            val apiKey = when (val keyResult = preferencesRepository.getDecryptedApiKeyResult()) {
+                is ApiKeyLoadResult.Valid -> keyResult.apiKey
+                ApiKeyLoadResult.NotConfigured -> return SingleActionResult.NoApiKey
+                ApiKeyLoadResult.PermanentlyInvalidated -> return SingleActionResult.KeyInvalidated
+                ApiKeyLoadResult.TemporarilyUnavailable -> return SingleActionResult.KeyTemporarilyLocked
+            }
             val existing = dao.getWorkoutById(workoutId)
             val defaultRoutineName = context.getString(R.string.default_routine_name)
             val fallbackExerciseName = context.getString(R.string.unknown_exercise_name)
@@ -487,8 +512,14 @@ class StrengthJournalRepository(
                 SingleActionResult.KeyExpiredOrInvalid
             } catch (_: GarminApiException.Forbidden) {
                 SingleActionResult.AccessDenied
+            } catch (e: GarminApiException.Server) {
+                if (e.code == 429) SingleActionResult.RateLimited else SingleActionResult.ServerError(e.code)
+            } catch (e: GarminApiException.Network) {
+                AppLog.w(TAG, "Re-sync network error", e)
+                SingleActionResult.NetworkError
             } catch (e: Exception) {
-                SingleActionResult.Failure(e.message ?: "Unknown error")
+                AppLog.w(TAG, "Unexpected re-sync error: ${e::class.java.simpleName}", e)
+                SingleActionResult.UnexpectedError
             }
         } finally {
             _isSyncing.value = false
@@ -496,8 +527,12 @@ class StrengthJournalRepository(
     }
 
     suspend fun testConnection(): SingleActionResult {
-        val apiKey = preferencesRepository.getDecryptedApiKey()
-            ?: return SingleActionResult.NoApiKey
+        val apiKey = when (val keyResult = preferencesRepository.getDecryptedApiKeyResult()) {
+            is ApiKeyLoadResult.Valid -> keyResult.apiKey
+            ApiKeyLoadResult.NotConfigured -> return SingleActionResult.NoApiKey
+            ApiKeyLoadResult.PermanentlyInvalidated -> return SingleActionResult.KeyInvalidated
+            ApiKeyLoadResult.TemporarilyUnavailable -> return SingleActionResult.KeyTemporarilyLocked
+        }
         return try {
             apiClient.testConnection(apiKey)
             SingleActionResult.Success
@@ -507,8 +542,14 @@ class StrengthJournalRepository(
             SingleActionResult.KeyExpiredOrInvalid
         } catch (_: GarminApiException.Forbidden) {
             SingleActionResult.AccessDenied
+        } catch (e: GarminApiException.Server) {
+            if (e.code == 429) SingleActionResult.RateLimited else SingleActionResult.ServerError(e.code)
+        } catch (e: GarminApiException.Network) {
+            AppLog.w(TAG, "Test connection network error", e)
+            SingleActionResult.NetworkError
         } catch (e: Exception) {
-            SingleActionResult.Failure(e.message ?: "Unknown error")
+            AppLog.w(TAG, "Unexpected test connection error: ${e::class.java.simpleName}", e)
+            SingleActionResult.UnexpectedError
         }
     }
 
@@ -550,9 +591,9 @@ class StrengthJournalRepository(
         dao.setWorkoutHidden(workoutId, false)
     }
 
-    suspend fun saveApiKey(rawKey: String, duration: ApiKeyDuration) {
+    suspend fun saveApiKey(rawKey: String, duration: ApiKeyDuration): Boolean {
         apiClient.invalidateCachedToken()
-        preferencesRepository.saveApiKey(rawKey, duration)
+        return preferencesRepository.saveApiKey(rawKey, duration)
     }
 
     suspend fun clearApiKey() {
@@ -624,4 +665,8 @@ class StrengthJournalRepository(
         weightGrams = weightGrams,
         durationSeconds = durationSeconds
     )
+
+    companion object {
+        private const val TAG = "StrengthJournalRepo"
+    }
 }

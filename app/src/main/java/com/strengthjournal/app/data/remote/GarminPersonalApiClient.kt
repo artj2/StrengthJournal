@@ -1,7 +1,8 @@
 package com.strengthjournal.app.data.remote
 
 import android.util.Base64
-import android.util.Log
+import com.strengthjournal.app.data.local.PreferencesRepository
+import com.strengthjournal.app.util.AppLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -10,6 +11,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -66,8 +68,8 @@ class GarminPersonalApiClient(
         .writeTimeout(20, TimeUnit.SECONDS)
         .build()
 ) {
-    private data class CachedToken(
-        val apiKeyHash: Int,
+    private class CachedToken(
+        val apiKeyDigest: ByteArray,
         val bearerToken: String,
         val expiresAtEpochMs: Long
     )
@@ -103,7 +105,7 @@ class GarminPersonalApiClient(
                 "?start=$start&limit=$pageSize"
             val body = executeAuthorizedGetString(apiKey, url)
             val activitiesArray = parseActivitiesArray(body)
-            Log.d(TAG, "Fetched activities page=$page start=$start count=${activitiesArray.length()}")
+            AppLog.d(TAG, "Fetched activities page=$page start=$start count=${activitiesArray.length()}")
             if (activitiesArray.length() == 0) break
 
             var reachedBeforeStartDate = false
@@ -130,18 +132,18 @@ class GarminPersonalApiClient(
             }
 
             if (newIdsOnThisPage == 0) {
-                Log.w(TAG, "Stopping activity paging at page=$page: duplicate page detected")
+                AppLog.w(TAG, "Stopping activity paging at page=$page: duplicate page detected")
                 break
             }
             if (stopOnAllKnownPage && parsedValidCount > 0 && allKnownOnThisPage) {
-                Log.d(TAG, "Stopping activity paging at page=$page: all activities on page already known")
+                AppLog.d(TAG, "Stopping activity paging at page=$page: all activities on page already known")
                 break
             }
             if (reachedBeforeStartDate || activitiesArray.length() < pageSize) break
             start += pageSize
         }
 
-        Log.d(
+        AppLog.d(
             TAG,
             "Found ${results.size} total activities (${results.count { it.isStrength }} strength) since $sinceEpochMs"
         )
@@ -172,7 +174,7 @@ class GarminPersonalApiClient(
         if (fitBytes != null && fitBytes.isNotEmpty()) {
             when (val fitResult = FitStrengthParser.parseSetsFromActivityFile(fitBytes)) {
                 is FitParseResult.Success -> {
-                    Log.d(
+                    AppLog.d(
                         TAG,
                         "Activity $activityId: parsed ${fitResult.sets.size} active sets from .FIT (${fitBytes.size} bytes)"
                     )
@@ -183,7 +185,7 @@ class GarminPersonalApiClient(
                 }
                 is FitParseResult.Failure -> {
                     failureReason = fitResult.reason
-                    Log.w(TAG, "Activity $activityId: FIT parse failed (${fitResult.reason})")
+                    AppLog.w(TAG, "Activity $activityId: FIT parse failed (${fitResult.reason})")
                 }
             }
         }
@@ -194,7 +196,7 @@ class GarminPersonalApiClient(
         if (!detailResponse.isNullOrBlank()) {
             val parsedFromJson = parseExerciseSetsJsonIfPresent(detailResponse)
             if (parsedFromJson != null) {
-                Log.d(TAG, "Activity $activityId: parsed ${parsedFromJson.size} sets from /activity detail JSON")
+                AppLog.d(TAG, "Activity $activityId: parsed ${parsedFromJson.size} sets from /activity detail JSON")
                 return@withContext ExerciseSetsFetchResult.Success(parsedFromJson)
             }
         }
@@ -203,24 +205,30 @@ class GarminPersonalApiClient(
             return@withContext ExerciseSetsFetchResult.Success(emptyList())
         }
 
-        Log.w(TAG, "Activity $activityId: exercise sets unavailable ($failureReason)")
+        AppLog.w(TAG, "Activity $activityId: exercise sets unavailable ($failureReason)")
         ExerciseSetsFetchResult.Unavailable(failureReason)
     }
 
     private fun getValidBearerToken(apiKey: String): String {
         val now = System.currentTimeMillis()
-        val keyHash = apiKey.hashCode()
+        val keyDigest = sha256(apiKey)
         val current = cachedToken
-        if (current != null && current.apiKeyHash == keyHash && now < current.expiresAtEpochMs - 60_000L) {
+        if (current != null &&
+            current.apiKeyDigest.contentEquals(keyDigest) &&
+            now < current.expiresAtEpochMs - 60_000L
+        ) {
             return current.bearerToken
         }
         return exchangeToken(apiKey)
     }
 
     private fun exchangeToken(apiKey: String): String {
+        val cleanKey = PreferencesRepository.sanitizeAndValidateApiKey(apiKey)
+            ?: throw GarminApiException.Unauthorized("Invalid API key characters")
+
         val request = Request.Builder()
             .url("$BASE_URL/personalapitoken-service/personal-api/personal-api-key/token")
-            .header("Authorization", "ApiKey ${apiKey.trim()}")
+            .header("Authorization", "ApiKey $cleanKey")
             .header("Accept", "application/json, text/plain")
             .post("".toRequestBody(null))
             .build()
@@ -228,7 +236,7 @@ class GarminPersonalApiClient(
         val response = try {
             httpClient.newCall(request).execute()
         } catch (e: IOException) {
-            throw GarminApiException.Network(e.message ?: "Network error", e)
+            throw GarminApiException.Network("Network error", e)
         }
 
         response.use { resp ->
@@ -237,19 +245,20 @@ class GarminPersonalApiClient(
                 throw GarminApiException.Unauthorized("HTTP ${resp.code}")
             }
             if (!resp.isSuccessful) {
-                throw GarminApiException.Server(resp.code, "Token request failed (HTTP ${resp.code})")
+                AppLog.w(TAG, "POST token -> HTTP ${resp.code}: ${rawBody.take(200)}")
+                throw GarminApiException.Server(resp.code, "HTTP ${resp.code}")
             }
 
             val token = extractTokenString(rawBody)
             if (token.isBlank()) {
-                throw GarminApiException.Server(resp.code, "Empty token returned by Garmin")
+                throw GarminApiException.Server(resp.code, "Empty token returned")
             }
 
             val expiryMs = extractJwtExpiryEpochMs(token)
                 ?: (System.currentTimeMillis() + TimeUnit.HOURS.toMillis(12))
 
             cachedToken = CachedToken(
-                apiKeyHash = apiKey.hashCode(),
+                apiKeyDigest = sha256(cleanKey),
                 bearerToken = token,
                 expiresAtEpochMs = expiryMs
             )
@@ -268,7 +277,7 @@ class GarminPersonalApiClient(
             executeAuthorizedGetString(apiKey, url)
         } catch (e: GarminApiException.Server) {
             if (e.code in setOf(204, 400, 404)) {
-                Log.d(TAG, "Optional endpoint returned HTTP ${e.code} for $url")
+                AppLog.d(TAG, "Optional endpoint returned HTTP ${e.code} for $url")
                 null
             } else {
                 throw e
@@ -281,7 +290,7 @@ class GarminPersonalApiClient(
             executeAuthorized(apiKey, url, acceptHeader = "*/*") { it }
         } catch (e: GarminApiException.Server) {
             if (e.code in setOf(204, 400, 404)) {
-                Log.d(TAG, "Optional binary endpoint returned HTTP ${e.code} for $url")
+                AppLog.d(TAG, "Optional binary endpoint returned HTTP ${e.code} for $url")
                 null
             } else {
                 throw e
@@ -307,7 +316,7 @@ class GarminPersonalApiClient(
             val response = try {
                 httpClient.newCall(request).execute()
             } catch (e: IOException) {
-                throw GarminApiException.Network(e.message ?: "Network error", e)
+                throw GarminApiException.Network("Network error", e)
             }
 
             response.use { resp ->
@@ -318,19 +327,18 @@ class GarminPersonalApiClient(
                 }
                 if (resp.code == 401) {
                     val errPreview = resp.body?.string().orEmpty().take(200)
-                    Log.w(TAG, "GET $url -> HTTP 401: $errPreview")
+                    AppLog.w(TAG, "GET $url -> HTTP 401: $errPreview")
                     throw GarminApiException.Unauthorized("HTTP 401")
                 }
                 if (resp.code == 403) {
                     val errPreview = resp.body?.string().orEmpty().take(200)
-                    Log.w(TAG, "GET $url -> HTTP 403: $errPreview")
+                    AppLog.w(TAG, "GET $url -> HTTP 403: $errPreview")
                     throw GarminApiException.Forbidden("HTTP 403")
                 }
                 if (!resp.isSuccessful) {
                     val errPreview = resp.body?.string().orEmpty().take(200)
-                    Log.w(TAG, "GET $url -> HTTP ${resp.code}: $errPreview")
-                    val detail = if (errPreview.isNotBlank()) "HTTP ${resp.code} ($errPreview)" else "HTTP ${resp.code}"
-                    throw GarminApiException.Server(resp.code, detail)
+                    AppLog.w(TAG, "GET $url -> HTTP ${resp.code}: $errPreview")
+                    throw GarminApiException.Server(resp.code, "HTTP ${resp.code}")
                 }
                 val bytes = resp.body?.bytes() ?: ByteArray(0)
                 return mapper(bytes)
@@ -497,12 +505,7 @@ class GarminPersonalApiClient(
         runCatching { return Instant.parse(raw).toEpochMilli() }
         val normalized = raw.replace(' ', 'T')
         runCatching { return Instant.parse(if (normalized.endsWith("Z")) normalized else "${normalized}Z").toEpochMilli() }
-        val formatters = listOf(
-            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"),
-            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.S"),
-            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS")
-        )
-        for (formatter in formatters) {
+        for (formatter in GARMIN_GMT_FORMATTERS) {
             runCatching {
                 return LocalDateTime.parse(normalized.removeSuffix("Z"), formatter)
                     .toInstant(ZoneOffset.UTC)
@@ -647,8 +650,17 @@ class GarminPersonalApiClient(
         return null
     }
 
+    private fun sha256(value: String): ByteArray {
+        return MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+    }
+
     companion object {
         private const val TAG = "GarminApi"
         private const val BASE_URL = "https://personal.connectapi.garmin.com"
+        private val GARMIN_GMT_FORMATTERS = listOf(
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.S"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS")
+        )
     }
 }

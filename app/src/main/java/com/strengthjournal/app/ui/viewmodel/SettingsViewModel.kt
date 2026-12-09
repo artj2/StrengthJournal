@@ -1,18 +1,22 @@
 package com.strengthjournal.app.ui.viewmodel
 
 import android.app.Application
+import android.app.backup.BackupManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.strengthjournal.app.R
 import com.strengthjournal.app.StrengthJournalApplication
+import com.strengthjournal.app.data.backup.BackupStorageHelper
+import com.strengthjournal.app.data.backup.CloudBackupSettings
 import com.strengthjournal.app.data.local.PreferencesRepository
-import com.strengthjournal.app.data.repository.SingleActionResult
 import com.strengthjournal.app.domain.model.ApiKeyDuration
 import com.strengthjournal.app.domain.model.DistanceUnit
 import com.strengthjournal.app.domain.model.HiddenWorkoutItem
 import com.strengthjournal.app.domain.model.SyncRangePreset
 import com.strengthjournal.app.domain.model.UserPreferences
 import com.strengthjournal.app.domain.model.WeightUnit
+import com.strengthjournal.app.ui.util.ErrorMessageMapper
+import com.strengthjournal.app.ui.util.Formatters
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,25 +40,44 @@ data class SettingsUiState(
         lastSyncedEpochMs = null
     ),
     val hiddenWorkouts: List<HiddenWorkoutItem> = emptyList(),
-    val isTestingConnection: Boolean = false
+    val isTestingConnection: Boolean = false,
+    val cloudBackupSettings: CloudBackupSettings = CloudBackupSettings(),
+    val estimatedBackupBytes: Long? = null,
+    val isCompactingDatabase: Boolean = false
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = (application as StrengthJournalApplication).repository
+    private val appInstance = application as StrengthJournalApplication
+    private val repository = appInstance.repository
+    private val backupSettingsStore = appInstance.backupSettingsStore
     private val isTestingConnection = MutableStateFlow(false)
+    private val estimatedBackupBytes = MutableStateFlow<Long?>(null)
+    private val isCompactingDatabase = MutableStateFlow(false)
 
     private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
     val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
+    private val backupUiFlow = combine(
+        backupSettingsStore.state,
+        estimatedBackupBytes,
+        isCompactingDatabase
+    ) { backupSettings, estimatedBytes, compacting ->
+        Triple(backupSettings, estimatedBytes, compacting)
+    }
+
     val uiState: StateFlow<SettingsUiState> = combine(
         repository.userPreferences,
         repository.observeHiddenWorkouts(),
-        isTestingConnection
-    ) { prefs, hidden, testing ->
+        isTestingConnection,
+        backupUiFlow
+    ) { prefs, hidden, testing, (backupSettings, estimatedBytes, compacting) ->
         SettingsUiState(
             preferences = prefs,
             hiddenWorkouts = hidden,
-            isTestingConnection = testing
+            isTestingConnection = testing,
+            cloudBackupSettings = backupSettings,
+            estimatedBackupBytes = estimatedBytes,
+            isCompactingDatabase = compacting
         )
     }.stateIn(
         scope = viewModelScope,
@@ -62,9 +85,75 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         initialValue = SettingsUiState()
     )
 
+    init {
+        refreshBackupInfo()
+    }
+
+    fun refreshBackupInfo() {
+        backupSettingsStore.refresh()
+        viewModelScope.launch {
+            estimatedBackupBytes.value = BackupStorageHelper.measureBackupSizeBytes(appInstance)
+        }
+    }
+
+    fun setCloudBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            if (enabled) {
+                val measuredBytes = BackupStorageHelper.measureBackupSizeBytes(appInstance)
+                estimatedBackupBytes.value = measuredBytes
+                if (measuredBytes > BackupStorageHelper.ANDROID_AUTO_BACKUP_QUOTA_BYTES) {
+                    val sizeText = Formatters.formatStorageSize(appInstance, measuredBytes)
+                    val limitText = Formatters.formatStorageSize(
+                        appInstance,
+                        BackupStorageHelper.ANDROID_AUTO_BACKUP_QUOTA_BYTES
+                    )
+                    _snackbarMessages.trySend(
+                        appInstance.getString(
+                            R.string.cloud_backup_over_quota_snackbar,
+                            sizeText,
+                            limitText
+                        )
+                    )
+                    return@launch
+                }
+                backupSettingsStore.setCloudBackupEnabled(true)
+                runCatching { BackupManager.dataChanged(appInstance.packageName) }
+            } else {
+                backupSettingsStore.setCloudBackupEnabled(false)
+                runCatching { BackupManager.dataChanged(appInstance.packageName) }
+            }
+        }
+    }
+
+    fun compactDatabase() {
+        if (isCompactingDatabase.value) return
+        viewModelScope.launch {
+            isCompactingDatabase.value = true
+            try {
+                val newSize = BackupStorageHelper.checkpointAndCompactDatabase(
+                    database = appInstance.database,
+                    context = appInstance
+                )
+                estimatedBackupBytes.value = newSize
+                if (newSize <= BackupStorageHelper.ANDROID_AUTO_BACKUP_QUOTA_BYTES) {
+                    backupSettingsStore.clearQuotaExceeded()
+                }
+                val sizeText = Formatters.formatStorageSize(appInstance, newSize)
+                _snackbarMessages.trySend(
+                    appInstance.getString(R.string.cloud_backup_compacted_snackbar, sizeText)
+                )
+            } finally {
+                isCompactingDatabase.value = false
+            }
+        }
+    }
+
     fun saveApiKey(rawKey: String, duration: ApiKeyDuration) {
         viewModelScope.launch {
-            repository.saveApiKey(rawKey, duration)
+            val saved = repository.saveApiKey(rawKey, duration)
+            if (!saved) {
+                _snackbarMessages.trySend(appInstance.getString(R.string.api_key_invalid_characters_error))
+            }
         }
     }
 
@@ -79,16 +168,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             isTestingConnection.value = true
             try {
-                val app = getApplication<Application>()
-                val msg = when (val result = repository.testConnection()) {
-                    SingleActionResult.Success -> app.getString(R.string.test_connection_success)
-                    SingleActionResult.NoApiKey -> app.getString(R.string.sync_error_no_api_key)
-                    SingleActionResult.KeyExpiredOrInvalid -> app.getString(R.string.sync_error_key_expired)
-                    SingleActionResult.AccessDenied -> app.getString(R.string.sync_error_access_denied)
-                    SingleActionResult.SetsUnavailable -> app.getString(R.string.resync_sets_unavailable)
-                    SingleActionResult.SyncInProgress -> app.getString(R.string.resync_sync_in_progress)
-                    is SingleActionResult.Failure -> app.getString(R.string.test_connection_failed, result.detail)
-                }
+                val msg = ErrorMessageMapper.formatTestConnectionResult(
+                    appInstance,
+                    repository.testConnection()
+                )
                 _snackbarMessages.trySend(msg)
             } finally {
                 isTestingConnection.value = false
@@ -123,8 +206,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun restoreWorkout(workoutId: Long) {
         viewModelScope.launch {
             repository.restoreWorkout(workoutId)
-            val app = getApplication<Application>()
-            _snackbarMessages.trySend(app.getString(R.string.workout_restored_snackbar))
+            _snackbarMessages.trySend(appInstance.getString(R.string.workout_restored_snackbar))
         }
     }
 }

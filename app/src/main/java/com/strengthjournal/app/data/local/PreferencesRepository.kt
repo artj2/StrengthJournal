@@ -13,9 +13,16 @@ import com.strengthjournal.app.domain.model.DistanceUnit
 import com.strengthjournal.app.domain.model.SyncRangePreset
 import com.strengthjournal.app.domain.model.UserPreferences
 import com.strengthjournal.app.domain.model.WeightUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -28,7 +35,17 @@ private val Context.secureDataStore: DataStore<Preferences> by preferencesDataSt
     name = "garmin_secure_prefs"
 )
 
-class PreferencesRepository(private val context: Context) {
+sealed interface ApiKeyLoadResult {
+    data class Valid(val apiKey: String) : ApiKeyLoadResult
+    data object NotConfigured : ApiKeyLoadResult
+    data object PermanentlyInvalidated : ApiKeyLoadResult
+    data object TemporarilyUnavailable : ApiKeyLoadResult
+}
+
+class PreferencesRepository(
+    private val context: Context,
+    appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+) {
 
     private object Keys {
         val ENCRYPTED_API_KEY = stringPreferencesKey("encrypted_api_key")
@@ -49,7 +66,7 @@ class PreferencesRepository(private val context: Context) {
         context.secureDataStore.data
     ) { settings, secure ->
         val encryptedKey = secure[Keys.ENCRYPTED_API_KEY]
-        val hasValidKey = !encryptedKey.isNullOrBlank() && KeystoreCrypto.decrypt(encryptedKey) != null
+        val hasStoredKey = !encryptedKey.isNullOrBlank()
 
         val unit = settings[Keys.WEIGHT_UNIT]
             ?.let { runCatching { WeightUnit.valueOf(it) }.getOrNull() }
@@ -67,11 +84,11 @@ class PreferencesRepository(private val context: Context) {
             ?: computePresetStartEpochMs(preset)
 
         UserPreferences(
-            hasApiKey = hasValidKey,
-            apiKeyMaskedPreview = if (hasValidKey) settings[Keys.API_KEY_MASKED_PREVIEW] else null,
-            apiKeySetAtEpochMs = if (hasValidKey) settings[Keys.API_KEY_SET_AT_MS] else null,
-            apiKeyDurationDays = if (hasValidKey) settings[Keys.API_KEY_DURATION_DAYS] else null,
-            apiKeyExpiresAtEpochMs = if (hasValidKey) settings[Keys.API_KEY_EXPIRES_AT_MS] else null,
+            hasApiKey = hasStoredKey,
+            apiKeyMaskedPreview = if (hasStoredKey) settings[Keys.API_KEY_MASKED_PREVIEW] else null,
+            apiKeySetAtEpochMs = if (hasStoredKey) settings[Keys.API_KEY_SET_AT_MS] else null,
+            apiKeyDurationDays = if (hasStoredKey) settings[Keys.API_KEY_DURATION_DAYS] else null,
+            apiKeyExpiresAtEpochMs = if (hasStoredKey) settings[Keys.API_KEY_EXPIRES_AT_MS] else null,
             weightUnit = unit,
             distanceUnit = distanceUnit,
             syncRangePreset = preset,
@@ -79,15 +96,42 @@ class PreferencesRepository(private val context: Context) {
             lastSyncedEpochMs = settings[Keys.LAST_SYNCED_EPOCH_MS]
         )
     }
+        .flowOn(Dispatchers.Default)
+        .shareIn(
+            scope = appScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            replay = 1
+        )
 
-    suspend fun getDecryptedApiKey(): String? {
-        val encrypted = context.secureDataStore.data.first()[Keys.ENCRYPTED_API_KEY] ?: return null
-        return KeystoreCrypto.decrypt(encrypted)?.takeIf { it.isNotBlank() }
+    suspend fun getDecryptedApiKeyResult(): ApiKeyLoadResult {
+        val encrypted = context.secureDataStore.data.first()[Keys.ENCRYPTED_API_KEY]
+        if (encrypted.isNullOrBlank()) return ApiKeyLoadResult.NotConfigured
+
+        return when (val result = withContext(Dispatchers.IO) { KeystoreCrypto.decryptWithStatus(encrypted) }) {
+            is DecryptResult.Success -> {
+                val sanitized = sanitizeAndValidateApiKey(result.plainText)
+                if (sanitized != null) {
+                    ApiKeyLoadResult.Valid(sanitized)
+                } else {
+                    clearApiKey()
+                    ApiKeyLoadResult.PermanentlyInvalidated
+                }
+            }
+            DecryptResult.PermanentFailure -> {
+                clearApiKey()
+                ApiKeyLoadResult.PermanentlyInvalidated
+            }
+            DecryptResult.TransientFailure -> ApiKeyLoadResult.TemporarilyUnavailable
+        }
     }
 
-    suspend fun saveApiKey(rawKey: String, duration: ApiKeyDuration, nowEpochMs: Long = System.currentTimeMillis()) {
-        val trimmed = rawKey.trim()
-        val encrypted = KeystoreCrypto.encrypt(trimmed)
+    suspend fun saveApiKey(
+        rawKey: String,
+        duration: ApiKeyDuration,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val sanitized = sanitizeAndValidateApiKey(rawKey) ?: return false
+        val encrypted = withContext(Dispatchers.IO) { KeystoreCrypto.encrypt(sanitized) }
         val zone = ZoneId.systemDefault()
         val expiryDate = Instant.ofEpochMilli(nowEpochMs)
             .atZone(zone)
@@ -95,7 +139,7 @@ class PreferencesRepository(private val context: Context) {
             .plusDays(duration.days.toLong())
         val expiresAtMs = expiryDate.atStartOfDay(zone).toInstant().toEpochMilli()
 
-        val masked = buildMaskedPreview(trimmed)
+        val masked = buildMaskedPreview(sanitized)
 
         context.secureDataStore.edit { prefs ->
             prefs[Keys.ENCRYPTED_API_KEY] = encrypted
@@ -106,6 +150,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.API_KEY_DURATION_DAYS] = duration.days
             prefs[Keys.API_KEY_EXPIRES_AT_MS] = expiresAtMs
         }
+        return true
     }
 
     suspend fun clearApiKey() {
@@ -169,6 +214,20 @@ class PreferencesRepository(private val context: Context) {
     }
 
     companion object {
+        private val WHITESPACE_REGEX = Regex("\\s+")
+
+        /**
+         * Strips all whitespace from a pasted API key and verifies that every remaining
+         * character is printable US-ASCII (`!`..`~`), safe for HTTP `Authorization` headers.
+         * Returns `null` if the resulting key is empty or contains invalid characters.
+         */
+        fun sanitizeAndValidateApiKey(rawKey: String): String? {
+            val cleaned = rawKey.replace(WHITESPACE_REGEX, "")
+            if (cleaned.isEmpty()) return null
+            val allPrintableAscii = cleaned.all { ch -> ch.code in 0x21..0x7E }
+            return if (allPrintableAscii) cleaned else null
+        }
+
         fun computePresetStartEpochMs(
             preset: SyncRangePreset,
             zoneId: ZoneId = ZoneId.systemDefault()
