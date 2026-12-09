@@ -3,24 +3,25 @@ package com.strengthjournal.app.ui
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,10 +36,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,8 +47,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -130,42 +129,62 @@ fun StrengthJournalApp() {
         }
     ) {
         composable(Routes.HOME) {
-            var selectedTab by rememberSaveable { mutableIntStateOf(TAB_LOG) }
+            val pagerState = rememberPagerState(
+                initialPage = TAB_LOG,
+                pageCount = { 3 }
+            )
+            val coroutineScope = rememberCoroutineScope()
+            val workoutsViewModel: WorkoutsViewModel = viewModel()
+            val trainingLogViewModel: TrainingLogViewModel = viewModel()
+            val exercisesViewModel: ExercisesViewModel = viewModel()
 
-            BackHandler(enabled = selectedTab != TAB_LOG) {
-                selectedTab = TAB_LOG
+            LaunchedEffect(pagerState.currentPage) {
+                if (pagerState.currentPage != TAB_WORKOUTS) {
+                    workoutsViewModel.closeRoutineFilterMode()
+                }
+                if (pagerState.currentPage != TAB_LOG) {
+                    trainingLogViewModel.closeFilter()
+                }
+                if (pagerState.currentPage != TAB_EXERCISES) {
+                    exercisesViewModel.closeMuscleFilterMode()
+                }
+            }
+
+            BackHandler(enabled = pagerState.currentPage != TAB_LOG) {
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(
+                        page = TAB_LOG,
+                        animationSpec = tween(
+                            durationMillis = NAV_TRANSITION_DURATION_MS,
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                }
             }
 
             Scaffold(
                 bottomBar = {
                     CompactNavigationBar(
-                        selectedTab = selectedTab,
-                        onTabSelected = { selectedTab = it }
+                        selectedTab = pagerState.targetPage,
+                        onTabSelected = { tab ->
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(
+                                    page = tab,
+                                    animationSpec = tween(
+                                        durationMillis = NAV_TRANSITION_DURATION_MS,
+                                        easing = FastOutSlowInEasing
+                                    )
+                                )
+                            }
+                        }
                     )
                 }
             ) { innerPadding ->
-                val workoutsViewModel: WorkoutsViewModel = viewModel()
-                val trainingLogViewModel: TrainingLogViewModel = viewModel()
-                val exercisesViewModel: ExercisesViewModel = viewModel()
-
-                AnimatedContent(
-                    targetState = selectedTab,
-                    transitionSpec = {
-                        val animSpec = tween<IntOffset>(
-                            durationMillis = NAV_TRANSITION_DURATION_MS,
-                            easing = FastOutSlowInEasing
-                        )
-                        if (targetState > initialState) {
-                            slideInHorizontally(animSpec) { width -> width } togetherWith
-                                slideOutHorizontally(animSpec) { width -> -width }
-                        } else {
-                            slideInHorizontally(animSpec) { width -> -width } togetherWith
-                                slideOutHorizontally(animSpec) { width -> width }
-                        }
-                    },
-                    label = "home_tab_transition"
-                ) { tab ->
-                    when (tab) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    when (page) {
                         TAB_WORKOUTS -> {
                             WorkoutsScreen(
                                 viewModel = workoutsViewModel,
