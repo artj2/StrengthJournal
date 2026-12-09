@@ -11,6 +11,7 @@ import com.strengthjournal.app.data.local.entity.GarminActivityEntity
 import com.strengthjournal.app.data.local.entity.WorkoutEntity
 import com.strengthjournal.app.data.local.entity.WorkoutNoteEntity
 import com.strengthjournal.app.data.remote.ExerciseNameFormatter
+import com.strengthjournal.app.data.remote.ExerciseSetsFetchResult
 import com.strengthjournal.app.data.remote.GarminApiException
 import com.strengthjournal.app.data.remote.GarminPersonalApiClient
 import com.strengthjournal.app.data.remote.RemoteExerciseSet
@@ -31,6 +32,7 @@ import com.strengthjournal.app.domain.model.UserPreferences
 import com.strengthjournal.app.domain.model.WeightUnit
 import com.strengthjournal.app.domain.model.WorkoutDetail
 import com.strengthjournal.app.domain.model.WorkoutSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,8 +46,10 @@ import kotlin.math.roundToInt
 
 sealed interface SyncResult {
     data class Success(val addedCount: Int, val totalInRange: Int) : SyncResult
+    data object AlreadyInProgress : SyncResult
     data object NoApiKey : SyncResult
     data object KeyExpiredOrInvalid : SyncResult
+    data object AccessDenied : SyncResult
     data class NetworkError(val detail: String) : SyncResult
     data class Failure(val detail: String) : SyncResult
 }
@@ -54,6 +58,9 @@ sealed interface SingleActionResult {
     data object Success : SingleActionResult
     data object NoApiKey : SingleActionResult
     data object KeyExpiredOrInvalid : SingleActionResult
+    data object AccessDenied : SingleActionResult
+    data object SetsUnavailable : SingleActionResult
+    data object SyncInProgress : SingleActionResult
     data class Failure(val detail: String) : SingleActionResult
 }
 
@@ -343,7 +350,7 @@ class StrengthJournalRepository(
 
     suspend fun synchroniseNewWorkouts(): SyncResult {
         if (!_isSyncing.compareAndSet(false, true)) {
-            return SyncResult.Success(addedCount = 0, totalInRange = 0)
+            return SyncResult.AlreadyInProgress
         }
         try {
             val apiKey = preferencesRepository.getDecryptedApiKey()
@@ -355,14 +362,24 @@ class StrengthJournalRepository(
             val fallbackExerciseName = context.getString(R.string.unknown_exercise_name)
 
             return try {
+                val knownStrengthIds = dao.getAllKnownWorkoutIds().toHashSet()
+                val knownOtherIds = dao.getAllKnownGarminActivityIds().toHashSet()
+                val knownActivityIds = HashSet<Long>(knownStrengthIds.size + knownOtherIds.size).apply {
+                    addAll(knownStrengthIds)
+                    addAll(knownOtherIds)
+                }
+
+                val earliestSynced = preferencesRepository.getEarliestSyncedRangeStartMs()
+                val stopOnAllKnownPage = earliestSynced != null && prefs.syncStartEpochMs >= earliestSynced
+
                 val remoteActivities = apiClient.fetchAllActivitiesSince(
                     apiKey = apiKey,
                     sinceEpochMs = prefs.syncStartEpochMs,
                     defaultRoutineName = defaultRoutineName,
-                    defaultActivityName = defaultActivityName
+                    defaultActivityName = defaultActivityName,
+                    knownActivityIds = knownActivityIds,
+                    stopOnAllKnownPage = stopOnAllKnownPage
                 )
-                val knownStrengthIds = dao.getAllKnownWorkoutIds().toHashSet()
-                val knownOtherIds = dao.getAllKnownGarminActivityIds().toHashSet()
 
                 val newStrength = remoteActivities.filter { it.isStrength && it.activityId !in knownStrengthIds }
                 val newOther = remoteActivities.filter { !it.isStrength && it.activityId !in knownOtherIds }
@@ -392,7 +409,10 @@ class StrengthJournalRepository(
                 }
 
                 for (summary in newStrength) {
-                    val remoteSets = apiClient.fetchExerciseSets(apiKey, summary.activityId)
+                    val remoteSets = when (val setsResult = apiClient.fetchExerciseSets(apiKey, summary.activityId)) {
+                        is ExerciseSetsFetchResult.Success -> setsResult.sets
+                        is ExerciseSetsFetchResult.Unavailable -> emptyList()
+                    }
                     val setEntities = buildChronologicalSetEntities(
                         workoutId = summary.activityId,
                         remoteSets = remoteSets,
@@ -410,9 +430,14 @@ class StrengthJournalRepository(
                     addedCount++
                 }
                 preferencesRepository.setLastSyncedEpochMs(nowMs)
+                preferencesRepository.recordSyncedRangeStartMs(prefs.syncStartEpochMs)
                 SyncResult.Success(addedCount = addedCount, totalInRange = remoteActivities.size)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: GarminApiException.Unauthorized) {
                 SyncResult.KeyExpiredOrInvalid
+            } catch (_: GarminApiException.Forbidden) {
+                SyncResult.AccessDenied
             } catch (e: GarminApiException.Network) {
                 SyncResult.NetworkError(e.message ?: "Network error")
             } catch (e: Exception) {
@@ -424,35 +449,49 @@ class StrengthJournalRepository(
     }
 
     suspend fun resyncSingleWorkout(workoutId: Long): SingleActionResult {
-        val apiKey = preferencesRepository.getDecryptedApiKey()
-            ?: return SingleActionResult.NoApiKey
-        val existing = dao.getWorkoutById(workoutId)
-        val defaultRoutineName = context.getString(R.string.default_routine_name)
-        val fallbackExerciseName = context.getString(R.string.unknown_exercise_name)
+        if (!_isSyncing.compareAndSet(false, true)) {
+            return SingleActionResult.SyncInProgress
+        }
+        try {
+            val apiKey = preferencesRepository.getDecryptedApiKey()
+                ?: return SingleActionResult.NoApiKey
+            val existing = dao.getWorkoutById(workoutId)
+            val defaultRoutineName = context.getString(R.string.default_routine_name)
+            val fallbackExerciseName = context.getString(R.string.unknown_exercise_name)
 
-        return try {
-            val remoteSummary = apiClient.fetchActivitySummary(apiKey, workoutId, defaultRoutineName)
-            val remoteSets = apiClient.fetchExerciseSets(apiKey, workoutId)
-            val setEntities = buildChronologicalSetEntities(
-                workoutId = workoutId,
-                remoteSets = remoteSets,
-                fallbackExerciseName = fallbackExerciseName
-            )
-            val nowMs = System.currentTimeMillis()
-            val updatedWorkout = WorkoutEntity(
-                garminActivityId = workoutId,
-                routineName = remoteSummary?.routineName ?: existing?.routineName ?: defaultRoutineName,
-                startTimeEpochMs = remoteSummary?.startTimeEpochMs ?: existing?.startTimeEpochMs ?: nowMs,
-                durationSeconds = remoteSummary?.durationSeconds ?: existing?.durationSeconds ?: 0.0,
-                isHidden = existing?.isHidden ?: false,
-                syncedAtEpochMs = nowMs
-            )
-            dao.resyncWorkout(updatedWorkout, setEntities)
-            SingleActionResult.Success
-        } catch (_: GarminApiException.Unauthorized) {
-            SingleActionResult.KeyExpiredOrInvalid
-        } catch (e: Exception) {
-            SingleActionResult.Failure(e.message ?: "Unknown error")
+            return try {
+                val remoteSummary = apiClient.fetchActivitySummary(apiKey, workoutId, defaultRoutineName)
+                val remoteSets = when (val setsResult = apiClient.fetchExerciseSets(apiKey, workoutId)) {
+                    is ExerciseSetsFetchResult.Success -> setsResult.sets
+                    is ExerciseSetsFetchResult.Unavailable -> return SingleActionResult.SetsUnavailable
+                }
+                val setEntities = buildChronologicalSetEntities(
+                    workoutId = workoutId,
+                    remoteSets = remoteSets,
+                    fallbackExerciseName = fallbackExerciseName
+                )
+                val nowMs = System.currentTimeMillis()
+                val updatedWorkout = WorkoutEntity(
+                    garminActivityId = workoutId,
+                    routineName = remoteSummary?.routineName ?: existing?.routineName ?: defaultRoutineName,
+                    startTimeEpochMs = remoteSummary?.startTimeEpochMs ?: existing?.startTimeEpochMs ?: nowMs,
+                    durationSeconds = remoteSummary?.durationSeconds ?: existing?.durationSeconds ?: 0.0,
+                    isHidden = existing?.isHidden ?: false,
+                    syncedAtEpochMs = nowMs
+                )
+                dao.resyncWorkout(updatedWorkout, setEntities)
+                SingleActionResult.Success
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: GarminApiException.Unauthorized) {
+                SingleActionResult.KeyExpiredOrInvalid
+            } catch (_: GarminApiException.Forbidden) {
+                SingleActionResult.AccessDenied
+            } catch (e: Exception) {
+                SingleActionResult.Failure(e.message ?: "Unknown error")
+            }
+        } finally {
+            _isSyncing.value = false
         }
     }
 
@@ -462,8 +501,12 @@ class StrengthJournalRepository(
         return try {
             apiClient.testConnection(apiKey)
             SingleActionResult.Success
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: GarminApiException.Unauthorized) {
             SingleActionResult.KeyExpiredOrInvalid
+        } catch (_: GarminApiException.Forbidden) {
+            SingleActionResult.AccessDenied
         } catch (e: Exception) {
             SingleActionResult.Failure(e.message ?: "Unknown error")
         }

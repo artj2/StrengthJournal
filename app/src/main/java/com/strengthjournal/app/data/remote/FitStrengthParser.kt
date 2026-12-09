@@ -10,10 +10,16 @@ import com.garmin.fit.SetMesg
 import com.garmin.fit.SetMesgListener
 import com.garmin.fit.SetType
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.lang.reflect.Method
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
+
+sealed interface FitParseResult {
+    data class Success(val sets: List<RemoteExerciseSet>) : FitParseResult
+    data class Failure(val reason: String) : FitParseResult
+}
 
 /**
  * Decodes Garmin strength training `.fit` (or zipped `.fit`) activity files using Garmin's
@@ -25,12 +31,23 @@ object FitStrengthParser {
     private const val TAG = "FitStrengthParser"
     private const val INVALID_UINT16 = 65535
     private const val UNKNOWN_UINT16 = 65534
+    private const val MAX_DECOMPRESSED_FIT_BYTES = 20 * 1024 * 1024 // 20 MB cap
 
     private val lookupMethodCache = ConcurrentHashMap<String, Method?>()
 
-    fun parseSetsFromActivityFile(rawBytes: ByteArray): List<RemoteExerciseSet> {
-        val fitBytes = extractFitBytes(rawBytes) ?: return emptyList()
-        if (fitBytes.size < 14) return emptyList()
+    fun parseSetsFromActivityFile(rawBytes: ByteArray): FitParseResult {
+        if (rawBytes.isEmpty()) {
+            return FitParseResult.Failure("Empty activity file")
+        }
+
+        val fitBytes = when (val extracted = extractFitBytes(rawBytes)) {
+            is ExtractResult.Success -> extracted.bytes
+            is ExtractResult.Failure -> return FitParseResult.Failure(extracted.reason)
+        }
+
+        if (!hasValidFitHeader(fitBytes)) {
+            return FitParseResult.Failure("Invalid FIT file header")
+        }
 
         val rawSets = ArrayList<SetMesg>()
         val exerciseTitles = HashMap<Pair<Int, Int?>, String>()
@@ -48,15 +65,23 @@ object FitStrengthParser {
             }
         })
 
-        try {
+        val decodeOk: Boolean
+        var decodeError: String? = null
+        decodeOk = try {
             ByteArrayInputStream(fitBytes).use { input ->
                 decode.read(input, broadcaster, broadcaster)
             }
         } catch (e: Exception) {
-            Log.w(TAG, "FIT decode interrupted after ${rawSets.size} sets: ${e.message}")
+            decodeError = e.message ?: e::class.java.simpleName
+            Log.w(TAG, "FIT decode interrupted after ${rawSets.size} sets: $decodeError")
+            false
         }
 
-        return rawSets.mapNotNull { set ->
+        if (!decodeOk && rawSets.isEmpty()) {
+            return FitParseResult.Failure(decodeError ?: "FIT decode failed")
+        }
+
+        val activeSets = rawSets.mapNotNull { set ->
             val setType = set.setType
             if (setType != null && setType == SetType.REST) {
                 return@mapNotNull null
@@ -67,7 +92,11 @@ object FitStrengthParser {
 
             val categoryName = categoryId?.let { id ->
                 ExerciseCategory.getStringFromValue(id)
-                    ?.takeIf { it.isNotBlank() && !it.equals("INVALID", ignoreCase = true) && !it.equals("UNKNOWN", ignoreCase = true) }
+                    ?.takeIf {
+                        it.isNotBlank() &&
+                            !it.equals("INVALID", ignoreCase = true) &&
+                            !it.equals("UNKNOWN", ignoreCase = true)
+                    }
             }
 
             val customTitle = categoryId?.let { cat ->
@@ -94,6 +123,18 @@ object FitStrengthParser {
                 durationSeconds = durationSeconds
             )
         }
+
+        return FitParseResult.Success(activeSets)
+    }
+
+    private fun hasValidFitHeader(bytes: ByteArray): Boolean {
+        if (bytes.size < 14) return false
+        val headerSize = bytes[0].toInt() and 0xFF
+        if (headerSize < 12 || bytes.size < headerSize) return false
+        return bytes[8].toInt().toChar() == '.' &&
+            bytes[9].toInt().toChar() == 'F' &&
+            bytes[10].toInt().toChar() == 'I' &&
+            bytes[11].toInt().toChar() == 'T'
     }
 
     private fun firstValidCategory(set: SetMesg): Int? {
@@ -157,19 +198,47 @@ object FitStrengthParser {
         }
     }
 
-    private fun extractFitBytes(rawBytes: ByteArray): ByteArray? {
-        if (rawBytes.size >= 4 && rawBytes[0] == 0x50.toByte() && rawBytes[1] == 0x4B.toByte()) {
+    private sealed interface ExtractResult {
+        data class Success(val bytes: ByteArray) : ExtractResult
+        data class Failure(val reason: String) : ExtractResult
+    }
+
+    private fun extractFitBytes(rawBytes: ByteArray): ExtractResult {
+        val isZip = rawBytes.size >= 4 && rawBytes[0] == 0x50.toByte() && rawBytes[1] == 0x4B.toByte()
+        if (!isZip) {
+            return if (rawBytes.size > MAX_DECOMPRESSED_FIT_BYTES) {
+                ExtractResult.Failure("FIT file exceeds size limit")
+            } else {
+                ExtractResult.Success(rawBytes)
+            }
+        }
+
+        return try {
             ZipInputStream(ByteArrayInputStream(rawBytes)).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
                     if (!entry.isDirectory && entry.name.endsWith(".fit", ignoreCase = true)) {
-                        return zis.readBytes()
+                        val output = ByteArrayOutputStream()
+                        val buffer = ByteArray(8 * 1024)
+                        var totalRead = 0
+                        while (true) {
+                            val read = zis.read(buffer)
+                            if (read <= 0) break
+                            totalRead += read
+                            if (totalRead > MAX_DECOMPRESSED_FIT_BYTES) {
+                                return ExtractResult.Failure("Decompressed FIT exceeds 20 MB limit")
+                            }
+                            output.write(buffer, 0, read)
+                        }
+                        return ExtractResult.Success(output.toByteArray())
                     }
                     entry = zis.nextEntry
                 }
             }
-            return null
+            ExtractResult.Failure("ZIP archive did not contain a .fit file")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to extract FIT from ZIP: ${e.message}")
+            ExtractResult.Failure(e.message ?: "ZIP extraction failed")
         }
-        return rawBytes
     }
 }

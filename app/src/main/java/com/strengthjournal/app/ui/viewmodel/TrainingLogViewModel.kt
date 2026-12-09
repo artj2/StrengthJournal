@@ -13,13 +13,13 @@ import com.strengthjournal.app.domain.model.DistanceUnit
 import com.strengthjournal.app.domain.model.TrainingLogActivity
 import com.strengthjournal.app.domain.model.TrainingLogDay
 import com.strengthjournal.app.domain.model.TrainingLogWeek
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -46,8 +46,8 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
     private val selectedActivityTypes = MutableStateFlow<Set<String>>(emptySet())
     private val isFilterOpen = MutableStateFlow(false)
 
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     val uiState: StateFlow<TrainingLogUiState> = combine(
         repository.observeTrainingLogActivities(),
@@ -135,12 +135,14 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
                     result.totalInRange == 0 -> app.getString(R.string.sync_result_none_in_range)
                     else -> app.getString(R.string.sync_result_up_to_date)
                 }
+                SyncResult.AlreadyInProgress -> app.getString(R.string.sync_error_already_in_progress)
                 SyncResult.NoApiKey -> app.getString(R.string.sync_error_no_api_key)
                 SyncResult.KeyExpiredOrInvalid -> app.getString(R.string.sync_error_key_expired)
+                SyncResult.AccessDenied -> app.getString(R.string.sync_error_access_denied)
                 is SyncResult.NetworkError -> app.getString(R.string.sync_error_network, result.detail)
                 is SyncResult.Failure -> app.getString(R.string.sync_error_generic, result.detail)
             }
-            _snackbarMessages.tryEmit(message)
+            _snackbarMessages.trySend(message)
         }
     }
 
@@ -157,7 +159,7 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
         val weeks = ArrayList<TrainingLogWeek>()
         var weekMonday = currentMonday
         var safetyCount = 0
-        val maxWeeks = 156
+        val maxWeeks = 1040 // ~20 years
 
         while (!weekMonday.isBefore(earliestMonday) && safetyCount < maxWeeks) {
             val days = (0L..6L).map { offset ->

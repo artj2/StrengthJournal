@@ -13,13 +13,13 @@ import com.strengthjournal.app.domain.model.HiddenWorkoutItem
 import com.strengthjournal.app.domain.model.SyncRangePreset
 import com.strengthjournal.app.domain.model.UserPreferences
 import com.strengthjournal.app.domain.model.WeightUnit
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -43,8 +43,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val repository = (application as StrengthJournalApplication).repository
     private val isTestingConnection = MutableStateFlow(false)
 
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     val uiState: StateFlow<SettingsUiState> = combine(
         repository.userPreferences,
@@ -84,9 +84,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     SingleActionResult.Success -> app.getString(R.string.test_connection_success)
                     SingleActionResult.NoApiKey -> app.getString(R.string.sync_error_no_api_key)
                     SingleActionResult.KeyExpiredOrInvalid -> app.getString(R.string.sync_error_key_expired)
+                    SingleActionResult.AccessDenied -> app.getString(R.string.sync_error_access_denied)
+                    SingleActionResult.SetsUnavailable -> app.getString(R.string.resync_sets_unavailable)
+                    SingleActionResult.SyncInProgress -> app.getString(R.string.resync_sync_in_progress)
                     is SingleActionResult.Failure -> app.getString(R.string.test_connection_failed, result.detail)
                 }
-                _snackbarMessages.tryEmit(msg)
+                _snackbarMessages.trySend(msg)
             } finally {
                 isTestingConnection.value = false
             }
@@ -121,7 +124,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.restoreWorkout(workoutId)
             val app = getApplication<Application>()
-            _snackbarMessages.tryEmit(app.getString(R.string.workout_restored_snackbar))
+            _snackbarMessages.trySend(app.getString(R.string.workout_restored_snackbar))
         }
     }
 }

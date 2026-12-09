@@ -50,6 +50,8 @@
     <string name="empty_no_matching_workouts_body">Try clearing your search or switching the routine filter.</string>
     <string name="action_clear_filters">Clear filters</string>
     <string name="workout_no_exercises">No active sets recorded</string>
+    <string name="workout_no_exercises_resync_hint">No sets recorded — open to re-sync</string>
+    <string name="workout_detail_no_sets_body">No active sets were pulled for this workout yet. If Garmin was still processing it or you edited sets later, try re-syncing.</string>
 
     <!-- Sync Status & Errors -->
     <plurals name="sync_result_added">
@@ -60,6 +62,8 @@
     <string name="sync_result_none_in_range">No activities found in selected range</string>
     <string name="sync_error_no_api_key">Add your Garmin Personal API Key in Settings first.</string>
     <string name="sync_error_key_expired">Your Garmin API key has expired or is invalid. Generate a new key in Garmin Connect and update it in Settings.</string>
+    <string name="sync_error_access_denied">Garmin denied access to an activity (HTTP 403).</string>
+    <string name="sync_error_already_in_progress">Sync is already in progress.</string>
     <string name="sync_error_network">Could not reach Garmin Connect: %1$s</string>
     <string name="sync_error_generic">Sync failed: %1$s</string>
 
@@ -76,6 +80,9 @@
     <string name="action_hide_workout">Hide workout</string>
     <string name="resyncing_workout">Re-syncing workout…</string>
     <string name="resync_success">Workout re-synced from Garmin</string>
+    <string name="resync_sets_unavailable">Could not retrieve sets from Garmin — existing local sets were kept.</string>
+    <string name="resync_access_denied">Garmin denied access to this workout (HTTP 403).</string>
+    <string name="resync_sync_in_progress">Wait for the current sync to finish, then try again.</string>
     <string name="resync_failed">Re-sync failed: %1$s</string>
     <string name="workout_note_section_title">Workout note</string>
     <string name="workout_note_add_prompt">Add a note for this workout…</string>
