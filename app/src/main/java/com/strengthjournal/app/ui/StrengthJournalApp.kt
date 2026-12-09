@@ -3,31 +3,60 @@ package com.strengthjournal.app.ui
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -74,6 +103,11 @@ private const val TAB_WORKOUTS = 0
 private const val TAB_LOG = 1
 private const val TAB_EXERCISES = 2
 
+private data class DirectTabJump(
+    val fromPage: Int,
+    val toPage: Int
+)
+
 @Composable
 fun StrengthJournalApp() {
     val navController = rememberNavController()
@@ -108,114 +142,157 @@ fun StrengthJournalApp() {
         }
     ) {
         composable(Routes.HOME) {
-            var selectedTab by rememberSaveable { mutableIntStateOf(TAB_LOG) }
+            val pagerState = rememberPagerState(
+                initialPage = TAB_LOG,
+                pageCount = { 3 }
+            )
+            val coroutineScope = rememberCoroutineScope()
+            val workoutsViewModel: WorkoutsViewModel = viewModel()
+            val trainingLogViewModel: TrainingLogViewModel = viewModel()
+            val exercisesViewModel: ExercisesViewModel = viewModel()
 
-            BackHandler(enabled = selectedTab != TAB_LOG) {
-                selectedTab = TAB_LOG
+            var directJump by remember { mutableStateOf<DirectTabJump?>(null) }
+            val jumpProgress = remember { Animatable(0f) }
+            var tabNavJob by remember { mutableStateOf<Job?>(null) }
+
+            val activeTab = directJump?.toPage ?: pagerState.targetPage
+
+            LaunchedEffect(activeTab) {
+                if (activeTab != TAB_WORKOUTS) {
+                    workoutsViewModel.closeRoutineFilterMode()
+                }
+                if (activeTab != TAB_LOG) {
+                    trainingLogViewModel.closeFilter()
+                }
+                if (activeTab != TAB_EXERCISES) {
+                    exercisesViewModel.closeMuscleFilterMode()
+                }
+            }
+
+            fun navigateToTab(targetTab: Int) {
+                val current = directJump?.toPage ?: pagerState.currentPage
+                if (targetTab == current && directJump == null) return
+
+                tabNavJob?.cancel()
+                tabNavJob = coroutineScope.launch {
+                    val startPage = pagerState.currentPage
+                    if (abs(targetTab - startPage) > 1) {
+                        // Direct slide between Workouts (0) and Exercises (2), skipping Log (1)
+                        try {
+                            jumpProgress.snapTo(0f)
+                            directJump = DirectTabJump(fromPage = startPage, toPage = targetTab)
+                            jumpProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = NAV_TRANSITION_DURATION_MS,
+                                    easing = FastOutSlowInEasing
+                                )
+                            )
+                            pagerState.requestScrollToPage(targetTab)
+                        } finally {
+                            directJump = null
+                            jumpProgress.snapTo(0f)
+                        }
+                    } else {
+                        directJump = null
+                        pagerState.animateScrollToPage(
+                            page = targetTab,
+                            animationSpec = tween(
+                                durationMillis = NAV_TRANSITION_DURATION_MS,
+                                easing = FastOutSlowInEasing
+                            )
+                        )
+                    }
+                }
+            }
+
+            BackHandler(enabled = activeTab != TAB_LOG) {
+                navigateToTab(TAB_LOG)
             }
 
             Scaffold(
                 bottomBar = {
-                    NavigationBar {
-                        NavigationBarItem(
-                            selected = selectedTab == TAB_WORKOUTS,
-                            onClick = { selectedTab = TAB_WORKOUTS },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = stringResource(R.string.nav_workouts)
-                                )
-                            },
-                            label = { Text(text = stringResource(R.string.nav_workouts)) }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == TAB_LOG,
-                            onClick = { selectedTab = TAB_LOG },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = stringResource(R.string.nav_log)
-                                )
-                            },
-                            label = { Text(text = stringResource(R.string.nav_log)) }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == TAB_EXERCISES,
-                            onClick = { selectedTab = TAB_EXERCISES },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.FitnessCenter,
-                                    contentDescription = stringResource(R.string.nav_exercises)
-                                )
-                            },
-                            label = { Text(text = stringResource(R.string.nav_exercises)) }
-                        )
-                    }
+                    CompactNavigationBar(
+                        selectedTab = activeTab,
+                        onTabSelected = ::navigateToTab
+                    )
                 }
             ) { innerPadding ->
-                val workoutsViewModel: WorkoutsViewModel = viewModel()
-                val trainingLogViewModel: TrainingLogViewModel = viewModel()
-                val exercisesViewModel: ExercisesViewModel = viewModel()
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 2,
+                    userScrollEnabled = directJump == null,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    val pageModifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val jump = directJump
+                            if (jump != null) {
+                                val p = jumpProgress.value
+                                val forward = jump.toPage > jump.fromPage
+                                when (page) {
+                                    jump.fromPage -> {
+                                        translationX = if (forward) -p * size.width else p * size.width
+                                    }
+                                    jump.toPage -> {
+                                        translationX = if (forward) {
+                                            -(1f + p) * size.width
+                                        } else {
+                                            (1f + p) * size.width
+                                        }
+                                    }
+                                    else -> {
+                                        alpha = 0f
+                                    }
+                                }
+                            }
+                        }
 
-                AnimatedContent(
-                    targetState = selectedTab,
-                    transitionSpec = {
-                        val animSpec = tween<IntOffset>(
-                            durationMillis = NAV_TRANSITION_DURATION_MS,
-                            easing = FastOutSlowInEasing
-                        )
-                        if (targetState > initialState) {
-                            slideInHorizontally(animSpec) { width -> width } togetherWith
-                                slideOutHorizontally(animSpec) { width -> -width }
-                        } else {
-                            slideInHorizontally(animSpec) { width -> -width } togetherWith
-                                slideOutHorizontally(animSpec) { width -> width }
-                        }
-                    },
-                    label = "home_tab_transition"
-                ) { tab ->
-                    when (tab) {
-                        TAB_WORKOUTS -> {
-                            WorkoutsScreen(
-                                viewModel = workoutsViewModel,
-                                onWorkoutClick = { workoutId ->
-                                    navController.navigate(Routes.workoutDetail(workoutId))
-                                },
-                                onOpenSettings = {
-                                    navController.navigate(Routes.SETTINGS)
-                                },
-                                modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
-                            )
-                        }
-                        TAB_LOG -> {
-                            TrainingLogScreen(
-                                viewModel = trainingLogViewModel,
-                                onOpenWorkoutDetail = { workoutId ->
-                                    navController.navigate(Routes.workoutDetail(workoutId))
-                                },
-                                onOpenSettings = {
-                                    navController.navigate(Routes.SETTINGS)
-                                },
-                                modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
-                            )
-                        }
-                        else -> {
-                            ExercisesScreen(
-                                viewModel = exercisesViewModel,
-                                onExerciseClick = { key, name ->
-                                    navController.navigate(
-                                        Routes.exerciseHistory(
-                                            exerciseKey = key,
-                                            exerciseName = name,
-                                            highlightWorkoutId = null
+                    Box(modifier = pageModifier) {
+                        when (page) {
+                            TAB_WORKOUTS -> {
+                                WorkoutsScreen(
+                                    viewModel = workoutsViewModel,
+                                    onWorkoutClick = { workoutId ->
+                                        navController.navigate(Routes.workoutDetail(workoutId))
+                                    },
+                                    onOpenSettings = {
+                                        navController.navigate(Routes.SETTINGS)
+                                    },
+                                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                                )
+                            }
+                            TAB_LOG -> {
+                                TrainingLogScreen(
+                                    viewModel = trainingLogViewModel,
+                                    onOpenWorkoutDetail = { workoutId ->
+                                        navController.navigate(Routes.workoutDetail(workoutId))
+                                    },
+                                    onOpenSettings = {
+                                        navController.navigate(Routes.SETTINGS)
+                                    },
+                                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                                )
+                            }
+                            else -> {
+                                ExercisesScreen(
+                                    viewModel = exercisesViewModel,
+                                    onExerciseClick = { key, name ->
+                                        navController.navigate(
+                                            Routes.exerciseHistory(
+                                                exerciseKey = key,
+                                                exerciseName = name,
+                                                highlightWorkoutId = null
+                                            )
                                         )
-                                    )
-                                },
-                                onOpenSettings = {
-                                    navController.navigate(Routes.SETTINGS)
-                                },
-                                modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
-                            )
+                                    },
+                                    onOpenSettings = {
+                                        navController.navigate(Routes.SETTINGS)
+                                    },
+                                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                                )
+                            }
                         }
                     }
                 }
@@ -281,6 +358,96 @@ fun StrengthJournalApp() {
                 viewModel = settingsViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
+        }
+    }
+}
+
+private data class NavTabSpec(
+    val index: Int,
+    val labelRes: Int,
+    val icon: ImageVector
+)
+
+@Composable
+private fun CompactNavigationBar(
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit
+) {
+    val tabs = listOf(
+        NavTabSpec(TAB_WORKOUTS, R.string.nav_workouts, Icons.Default.History),
+        NavTabSpec(TAB_LOG, R.string.nav_log, Icons.Default.CalendarMonth),
+        NavTabSpec(TAB_EXERCISES, R.string.nav_exercises, Icons.Default.FitnessCenter)
+    )
+
+    Surface(
+        color = NavigationBarDefaults.containerColor,
+        tonalElevation = NavigationBarDefaults.Elevation
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                .height(60.dp)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = selectedTab == tab.index
+                val label = stringResource(tab.labelRes)
+                val iconTint = if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val labelColor = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(60.dp)
+                        .selectable(
+                            selected = selected,
+                            onClick = { onTabSelected(tab.index) },
+                            role = Role.Tab
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    Color.Transparent
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = label,
+                            tint = iconTint,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = labelColor,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
