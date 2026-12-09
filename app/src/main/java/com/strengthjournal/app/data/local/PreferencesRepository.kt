@@ -40,6 +40,7 @@ class PreferencesRepository(private val context: Context) {
         val DISTANCE_UNIT = stringPreferencesKey("distance_unit")
         val SYNC_RANGE_PRESET = stringPreferencesKey("sync_range_preset")
         val SYNC_START_EPOCH_MS = longPreferencesKey("sync_start_epoch_ms")
+        val EARLIEST_SYNCED_RANGE_START_MS = longPreferencesKey("earliest_synced_range_start_ms")
         val LAST_SYNCED_EPOCH_MS = longPreferencesKey("last_synced_epoch_ms")
     }
 
@@ -149,6 +150,21 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setLastSyncedEpochMs(epochMs: Long) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.LAST_SYNCED_EPOCH_MS] = epochMs
+        }
+    }
+
+    suspend fun getEarliestSyncedRangeStartMs(): Long? {
+        return context.settingsDataStore.data.first()[Keys.EARLIEST_SYNCED_RANGE_START_MS]
+    }
+
+    suspend fun recordSyncedRangeStartMs(syncStartEpochMs: Long) {
+        context.settingsDataStore.edit { prefs ->
+            val current = prefs[Keys.EARLIEST_SYNCED_RANGE_START_MS]
+            prefs[Keys.EARLIEST_SYNCED_RANGE_START_MS] = if (current == null) {
+                syncStartEpochMs
+            } else {
+                minOf(current, syncStartEpochMs)
+            }
         }
     }
 

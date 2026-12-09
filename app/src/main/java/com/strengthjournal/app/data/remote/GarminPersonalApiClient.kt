@@ -47,8 +47,14 @@ data class RemoteExerciseSet(
     val durationSeconds: Double?
 )
 
+sealed interface ExerciseSetsFetchResult {
+    data class Success(val sets: List<RemoteExerciseSet>) : ExerciseSetsFetchResult
+    data class Unavailable(val reason: String) : ExerciseSetsFetchResult
+}
+
 sealed class GarminApiException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class Unauthorized(message: String) : GarminApiException(message)
+    class Forbidden(message: String) : GarminApiException(message)
     class Network(message: String, cause: Throwable? = null) : GarminApiException(message, cause)
     class Server(val code: Int, message: String) : GarminApiException(message)
 }
@@ -82,12 +88,15 @@ class GarminPersonalApiClient(
         apiKey: String,
         sinceEpochMs: Long,
         defaultRoutineName: String,
-        defaultActivityName: String
+        defaultActivityName: String,
+        knownActivityIds: Set<Long> = emptySet(),
+        stopOnAllKnownPage: Boolean = false
     ): List<RemoteGarminActivity> = withContext(Dispatchers.IO) {
         val results = ArrayList<RemoteGarminActivity>()
+        val seenAcrossPages = HashSet<Long>()
         var start = 0
         val pageSize = 20
-        val maxPages = 60
+        val maxPages = 500 // 10,000 activities safety guard
 
         for (page in 0 until maxPages) {
             val url = "$BASE_URL/activitylist-service/activities/search/activities" +
@@ -98,9 +107,21 @@ class GarminPersonalApiClient(
             if (activitiesArray.length() == 0) break
 
             var reachedBeforeStartDate = false
+            var newIdsOnThisPage = 0
+            var parsedValidCount = 0
+            var allKnownOnThisPage = true
+
             for (i in 0 until activitiesArray.length()) {
                 val obj = activitiesArray.optJSONObject(i) ?: continue
                 val parsed = parseRemoteGarminActivity(obj, defaultRoutineName, defaultActivityName) ?: continue
+                parsedValidCount++
+
+                if (seenAcrossPages.add(parsed.activityId)) {
+                    newIdsOnThisPage++
+                }
+                if (parsed.activityId !in knownActivityIds) {
+                    allKnownOnThisPage = false
+                }
                 if (parsed.startTimeEpochMs < sinceEpochMs) {
                     reachedBeforeStartDate = true
                     continue
@@ -108,6 +129,14 @@ class GarminPersonalApiClient(
                 results.add(parsed)
             }
 
+            if (newIdsOnThisPage == 0) {
+                Log.w(TAG, "Stopping activity paging at page=$page: duplicate page detected")
+                break
+            }
+            if (stopOnAllKnownPage && parsedValidCount > 0 && allKnownOnThisPage) {
+                Log.d(TAG, "Stopping activity paging at page=$page: all activities on page already known")
+                break
+            }
             if (reachedBeforeStartDate || activitiesArray.length() < pageSize) break
             start += pageSize
         }
@@ -133,32 +162,49 @@ class GarminPersonalApiClient(
     suspend fun fetchExerciseSets(
         apiKey: String,
         activityId: Long
-    ): List<RemoteExerciseSet> = withContext(Dispatchers.IO) {
+    ): ExerciseSetsFetchResult = withContext(Dispatchers.IO) {
         // 1. Primary on Garmin Personal API: Raw .FIT (or zipped .FIT) via /download-service/files/activity/{id}
         val fitEndpoint = "$BASE_URL/download-service/files/activity/$activityId"
         val fitBytes = executeAuthorizedGetBytesOrNull(apiKey, fitEndpoint)
-        if (fitBytes != null && fitBytes.isNotEmpty()) {
-            val parsed = FitStrengthParser.parseSetsFromActivityFile(fitBytes)
-            Log.d(
-                TAG,
-                "Activity $activityId: parsed ${parsed.size} active sets from .FIT (${fitBytes.size} bytes)"
-            )
-            if (parsed.isNotEmpty()) return@withContext parsed
-        }
+        var fitConfirmedEmpty = false
+        var failureReason = "FIT file not available"
 
-        // 2. Fallback: Embedded exerciseSets inside /activity-service/activity/{id}
-        val detailEndpoint = "$BASE_URL/activity-service/activity/$activityId"
-        val detailResponse = executeAuthorizedGetStringOrNull(apiKey, detailEndpoint)
-        if (!detailResponse.isNullOrBlank()) {
-            val parsed = parseExerciseSetsJson(detailResponse)
-            if (parsed.isNotEmpty()) {
-                Log.d(TAG, "Activity $activityId: parsed ${parsed.size} sets from /activity detail JSON")
-                return@withContext parsed
+        if (fitBytes != null && fitBytes.isNotEmpty()) {
+            when (val fitResult = FitStrengthParser.parseSetsFromActivityFile(fitBytes)) {
+                is FitParseResult.Success -> {
+                    Log.d(
+                        TAG,
+                        "Activity $activityId: parsed ${fitResult.sets.size} active sets from .FIT (${fitBytes.size} bytes)"
+                    )
+                    if (fitResult.sets.isNotEmpty()) {
+                        return@withContext ExerciseSetsFetchResult.Success(fitResult.sets)
+                    }
+                    fitConfirmedEmpty = true
+                }
+                is FitParseResult.Failure -> {
+                    failureReason = fitResult.reason
+                    Log.w(TAG, "Activity $activityId: FIT parse failed (${fitResult.reason})")
+                }
             }
         }
 
-        Log.w(TAG, "Activity $activityId: no active exercise sets found")
-        emptyList()
+        // 2. Fallback (or manual-edit check when FIT had 0 sets): Embedded exerciseSets inside /activity-service/activity/{id}
+        val detailEndpoint = "$BASE_URL/activity-service/activity/$activityId"
+        val detailResponse = executeAuthorizedGetStringOrNull(apiKey, detailEndpoint)
+        if (!detailResponse.isNullOrBlank()) {
+            val parsedFromJson = parseExerciseSetsJsonIfPresent(detailResponse)
+            if (parsedFromJson != null) {
+                Log.d(TAG, "Activity $activityId: parsed ${parsedFromJson.size} sets from /activity detail JSON")
+                return@withContext ExerciseSetsFetchResult.Success(parsedFromJson)
+            }
+        }
+
+        if (fitConfirmedEmpty) {
+            return@withContext ExerciseSetsFetchResult.Success(emptyList())
+        }
+
+        Log.w(TAG, "Activity $activityId: exercise sets unavailable ($failureReason)")
+        ExerciseSetsFetchResult.Unavailable(failureReason)
     }
 
     private fun getValidBearerToken(apiKey: String): String {
@@ -221,16 +267,8 @@ class GarminPersonalApiClient(
         return try {
             executeAuthorizedGetString(apiKey, url)
         } catch (e: GarminApiException.Server) {
-            if (e.code in setOf(204, 400, 403, 404)) {
+            if (e.code in setOf(204, 400, 404)) {
                 Log.d(TAG, "Optional endpoint returned HTTP ${e.code} for $url")
-                null
-            } else {
-                throw e
-            }
-        } catch (e: GarminApiException.Unauthorized) {
-            // 403 on a sub-endpoint shouldn't block FIT fallback, whereas 401 means expired key
-            if (e.message?.contains("403") == true) {
-                Log.d(TAG, "Optional endpoint returned HTTP 403 for $url")
                 null
             } else {
                 throw e
@@ -242,7 +280,7 @@ class GarminPersonalApiClient(
         return try {
             executeAuthorized(apiKey, url, acceptHeader = "*/*") { it }
         } catch (e: GarminApiException.Server) {
-            if (e.code in setOf(204, 400, 403, 404)) {
+            if (e.code in setOf(204, 400, 404)) {
                 Log.d(TAG, "Optional binary endpoint returned HTTP ${e.code} for $url")
                 null
             } else {
@@ -278,10 +316,15 @@ class GarminPersonalApiClient(
                     token = exchangeToken(apiKey)
                     return@use
                 }
-                if (resp.code == 401 || resp.code == 403) {
+                if (resp.code == 401) {
                     val errPreview = resp.body?.string().orEmpty().take(200)
-                    Log.w(TAG, "GET $url -> HTTP ${resp.code}: $errPreview")
-                    throw GarminApiException.Unauthorized("HTTP ${resp.code}")
+                    Log.w(TAG, "GET $url -> HTTP 401: $errPreview")
+                    throw GarminApiException.Unauthorized("HTTP 401")
+                }
+                if (resp.code == 403) {
+                    val errPreview = resp.body?.string().orEmpty().take(200)
+                    Log.w(TAG, "GET $url -> HTTP 403: $errPreview")
+                    throw GarminApiException.Forbidden("HTTP 403")
                 }
                 if (!resp.isSuccessful) {
                     val errPreview = resp.body?.string().orEmpty().take(200)
@@ -469,16 +512,20 @@ class GarminPersonalApiClient(
         return null
     }
 
-    private fun parseExerciseSetsJson(rawBody: String): List<RemoteExerciseSet> {
+    private fun parseExerciseSetsJsonIfPresent(rawBody: String): List<RemoteExerciseSet>? {
         val trimmed = rawBody.trim()
         val setsArray = when {
             trimmed.startsWith("[") -> runCatching { JSONArray(trimmed) }.getOrNull()
             trimmed.startsWith("{") -> {
                 val root = runCatching { JSONObject(trimmed) }.getOrNull()
-                root?.optJSONArray("exerciseSets")
+                if (root != null && root.has("exerciseSets") && !root.isNull("exerciseSets")) {
+                    root.optJSONArray("exerciseSets")
+                } else {
+                    null
+                }
             }
             else -> null
-        } ?: return emptyList()
+        } ?: return null
 
         if (setsArray.length() == 0) return emptyList()
 

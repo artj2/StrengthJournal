@@ -8,13 +8,13 @@ import com.strengthjournal.app.StrengthJournalApplication
 import com.strengthjournal.app.data.repository.SyncResult
 import com.strengthjournal.app.domain.model.ApiKeyExpiryState
 import com.strengthjournal.app.domain.model.WorkoutSummary
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -51,8 +51,8 @@ class WorkoutsViewModel(application: Application) : AndroidViewModel(application
     private val selectedRoutines = MutableStateFlow<Set<String>>(emptySet())
     private val isRoutineFilterMode = MutableStateFlow(false)
 
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     private val filterInputsFlow = combine(
         searchQuery,
@@ -186,12 +186,14 @@ class WorkoutsViewModel(application: Application) : AndroidViewModel(application
                     result.totalInRange == 0 -> app.getString(R.string.sync_result_none_in_range)
                     else -> app.getString(R.string.sync_result_up_to_date)
                 }
+                SyncResult.AlreadyInProgress -> app.getString(R.string.sync_error_already_in_progress)
                 SyncResult.NoApiKey -> app.getString(R.string.sync_error_no_api_key)
                 SyncResult.KeyExpiredOrInvalid -> app.getString(R.string.sync_error_key_expired)
+                SyncResult.AccessDenied -> app.getString(R.string.sync_error_access_denied)
                 is SyncResult.NetworkError -> app.getString(R.string.sync_error_network, result.detail)
                 is SyncResult.Failure -> app.getString(R.string.sync_error_generic, result.detail)
             }
-            _snackbarMessages.tryEmit(message)
+            _snackbarMessages.trySend(message)
         }
     }
 }

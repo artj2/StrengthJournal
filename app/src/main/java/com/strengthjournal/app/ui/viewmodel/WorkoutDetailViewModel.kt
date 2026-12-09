@@ -10,13 +10,13 @@ import com.strengthjournal.app.StrengthJournalApplication
 import com.strengthjournal.app.data.repository.SingleActionResult
 import com.strengthjournal.app.domain.model.WeightUnit
 import com.strengthjournal.app.domain.model.WorkoutDetail
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -35,18 +35,19 @@ class WorkoutDetailViewModel(
     private val repository = (application as StrengthJournalApplication).repository
     private val isResyncing = MutableStateFlow(false)
 
-    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val _snackbarMessages = Channel<String>(Channel.BUFFERED)
+    val snackbarMessages: Flow<String> = _snackbarMessages.receiveAsFlow()
 
     val uiState: StateFlow<WorkoutDetailUiState> = combine(
         repository.observeWorkoutDetail(workoutId),
         repository.userPreferences,
-        isResyncing
-    ) { detail, prefs, resyncing ->
+        isResyncing,
+        repository.isSyncing
+    ) { detail, prefs, resyncing, globalSyncing ->
         WorkoutDetailUiState(
             detail = detail,
             isLoading = false,
-            isResyncing = resyncing,
+            isResyncing = resyncing || globalSyncing,
             weightUnit = prefs.weightUnit
         )
     }.stateIn(
@@ -78,9 +79,12 @@ class WorkoutDetailViewModel(
                     SingleActionResult.Success -> app.getString(R.string.resync_success)
                     SingleActionResult.NoApiKey -> app.getString(R.string.sync_error_no_api_key)
                     SingleActionResult.KeyExpiredOrInvalid -> app.getString(R.string.sync_error_key_expired)
+                    SingleActionResult.AccessDenied -> app.getString(R.string.resync_access_denied)
+                    SingleActionResult.SetsUnavailable -> app.getString(R.string.resync_sets_unavailable)
+                    SingleActionResult.SyncInProgress -> app.getString(R.string.resync_sync_in_progress)
                     is SingleActionResult.Failure -> app.getString(R.string.resync_failed, result.detail)
                 }
-                _snackbarMessages.tryEmit(msg)
+                _snackbarMessages.trySend(msg)
             } finally {
                 isResyncing.value = false
             }
