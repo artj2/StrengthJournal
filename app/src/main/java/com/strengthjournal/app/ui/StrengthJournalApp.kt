@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -36,11 +38,13 @@ import com.strengthjournal.app.R
 import com.strengthjournal.app.ui.screens.ExerciseHistoryScreen
 import com.strengthjournal.app.ui.screens.ExercisesScreen
 import com.strengthjournal.app.ui.screens.SettingsScreen
+import com.strengthjournal.app.ui.screens.TrainingLogScreen
 import com.strengthjournal.app.ui.screens.WorkoutDetailScreen
 import com.strengthjournal.app.ui.screens.WorkoutsScreen
 import com.strengthjournal.app.ui.viewmodel.ExerciseHistoryViewModel
 import com.strengthjournal.app.ui.viewmodel.ExercisesViewModel
 import com.strengthjournal.app.ui.viewmodel.SettingsViewModel
+import com.strengthjournal.app.ui.viewmodel.TrainingLogViewModel
 import com.strengthjournal.app.ui.viewmodel.WorkoutDetailViewModel
 import com.strengthjournal.app.ui.viewmodel.WorkoutsViewModel
 
@@ -66,6 +70,9 @@ private object Routes {
 }
 
 private const val NAV_TRANSITION_DURATION_MS = 260
+private const val TAB_WORKOUTS = 0
+private const val TAB_LOG = 1
+private const val TAB_EXERCISES = 2
 
 @Composable
 fun StrengthJournalApp() {
@@ -101,18 +108,18 @@ fun StrengthJournalApp() {
         }
     ) {
         composable(Routes.HOME) {
-            var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+            var selectedTab by rememberSaveable { mutableIntStateOf(TAB_LOG) }
 
-            BackHandler(enabled = selectedTab != 0) {
-                selectedTab = 0
+            BackHandler(enabled = selectedTab != TAB_LOG) {
+                selectedTab = TAB_LOG
             }
 
             Scaffold(
                 bottomBar = {
                     NavigationBar {
                         NavigationBarItem(
-                            selected = selectedTab == 0,
-                            onClick = { selectedTab = 0 },
+                            selected = selectedTab == TAB_WORKOUTS,
+                            onClick = { selectedTab = TAB_WORKOUTS },
                             icon = {
                                 Icon(
                                     imageVector = Icons.Default.History,
@@ -122,8 +129,19 @@ fun StrengthJournalApp() {
                             label = { Text(text = stringResource(R.string.nav_workouts)) }
                         )
                         NavigationBarItem(
-                            selected = selectedTab == 1,
-                            onClick = { selectedTab = 1 },
+                            selected = selectedTab == TAB_LOG,
+                            onClick = { selectedTab = TAB_LOG },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = stringResource(R.string.nav_log)
+                                )
+                            },
+                            label = { Text(text = stringResource(R.string.nav_log)) }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == TAB_EXERCISES,
+                            onClick = { selectedTab = TAB_EXERCISES },
                             icon = {
                                 Icon(
                                     imageVector = Icons.Default.FitnessCenter,
@@ -136,12 +154,13 @@ fun StrengthJournalApp() {
                 }
             ) { innerPadding ->
                 val workoutsViewModel: WorkoutsViewModel = viewModel()
+                val trainingLogViewModel: TrainingLogViewModel = viewModel()
                 val exercisesViewModel: ExercisesViewModel = viewModel()
 
                 AnimatedContent(
                     targetState = selectedTab,
                     transitionSpec = {
-                        val animSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                        val animSpec = tween<IntOffset>(
                             durationMillis = NAV_TRANSITION_DURATION_MS,
                             easing = FastOutSlowInEasing
                         )
@@ -155,34 +174,49 @@ fun StrengthJournalApp() {
                     },
                     label = "home_tab_transition"
                 ) { tab ->
-                    if (tab == 0) {
-                        WorkoutsScreen(
-                            viewModel = workoutsViewModel,
-                            onWorkoutClick = { workoutId ->
-                                navController.navigate(Routes.workoutDetail(workoutId))
-                            },
-                            onOpenSettings = {
-                                navController.navigate(Routes.SETTINGS)
-                            },
-                            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
-                        )
-                    } else {
-                        ExercisesScreen(
-                            viewModel = exercisesViewModel,
-                            onExerciseClick = { key, name ->
-                                navController.navigate(
-                                    Routes.exerciseHistory(
-                                        exerciseKey = key,
-                                        exerciseName = name,
-                                        highlightWorkoutId = null
+                    when (tab) {
+                        TAB_WORKOUTS -> {
+                            WorkoutsScreen(
+                                viewModel = workoutsViewModel,
+                                onWorkoutClick = { workoutId ->
+                                    navController.navigate(Routes.workoutDetail(workoutId))
+                                },
+                                onOpenSettings = {
+                                    navController.navigate(Routes.SETTINGS)
+                                },
+                                modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                            )
+                        }
+                        TAB_LOG -> {
+                            TrainingLogScreen(
+                                viewModel = trainingLogViewModel,
+                                onOpenWorkoutDetail = { workoutId ->
+                                    navController.navigate(Routes.workoutDetail(workoutId))
+                                },
+                                onOpenSettings = {
+                                    navController.navigate(Routes.SETTINGS)
+                                },
+                                modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                            )
+                        }
+                        else -> {
+                            ExercisesScreen(
+                                viewModel = exercisesViewModel,
+                                onExerciseClick = { key, name ->
+                                    navController.navigate(
+                                        Routes.exerciseHistory(
+                                            exerciseKey = key,
+                                            exerciseName = name,
+                                            highlightWorkoutId = null
+                                        )
                                     )
-                                )
-                            },
-                            onOpenSettings = {
-                                navController.navigate(Routes.SETTINGS)
-                            },
-                            modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
-                        )
+                                },
+                                onOpenSettings = {
+                                    navController.navigate(Routes.SETTINGS)
+                                },
+                                modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                            )
+                        }
                     }
                 }
             }

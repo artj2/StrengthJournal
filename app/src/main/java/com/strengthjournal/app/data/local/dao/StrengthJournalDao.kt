@@ -10,6 +10,7 @@ import androidx.room.Transaction
 import com.strengthjournal.app.data.local.entity.ExerciseMuscleOverrideEntity
 import com.strengthjournal.app.data.local.entity.ExerciseNoteEntity
 import com.strengthjournal.app.data.local.entity.ExerciseSetEntity
+import com.strengthjournal.app.data.local.entity.GarminActivityEntity
 import com.strengthjournal.app.data.local.entity.WorkoutEntity
 import com.strengthjournal.app.data.local.entity.WorkoutNoteEntity
 import kotlinx.coroutines.flow.Flow
@@ -129,6 +130,15 @@ interface StrengthJournalDao {
 
     @Query("DELETE FROM exercise_muscle_overrides WHERE exerciseKey = :exerciseKey")
     suspend fun deleteExerciseMuscleOverride(exerciseKey: String)
+
+    @Query("SELECT * FROM garmin_activities ORDER BY startTimeEpochMs DESC")
+    fun observeGarminActivities(): Flow<List<GarminActivityEntity>>
+
+    @Query("SELECT garminActivityId FROM garmin_activities")
+    suspend fun getAllKnownGarminActivityIds(): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGarminActivitiesIgnore(activities: List<GarminActivityEntity>)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertWorkoutIgnore(workout: WorkoutEntity): Long

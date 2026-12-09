@@ -23,6 +23,21 @@ data class RemoteWorkoutSummary(
     val durationSeconds: Double
 )
 
+data class RemoteGarminActivity(
+    val activityId: Long,
+    val activityName: String,
+    val activityTypeKey: String,
+    val isStrength: Boolean,
+    val startTimeEpochMs: Long,
+    val durationSeconds: Double,
+    val distanceMeters: Double?,
+    val averageSpeedMps: Double?,
+    val averageHr: Int?,
+    val maxHr: Int?,
+    val elevationGainMeters: Double?,
+    val calories: Int?
+)
+
 data class RemoteExerciseSet(
     val isRest: Boolean,
     val category: String?,
@@ -63,15 +78,16 @@ class GarminPersonalApiClient(
         exchangeToken(apiKey)
     }
 
-    suspend fun fetchStrengthActivitiesSince(
+    suspend fun fetchAllActivitiesSince(
         apiKey: String,
         sinceEpochMs: Long,
-        defaultRoutineName: String
-    ): List<RemoteWorkoutSummary> = withContext(Dispatchers.IO) {
-        val results = ArrayList<RemoteWorkoutSummary>()
+        defaultRoutineName: String,
+        defaultActivityName: String
+    ): List<RemoteGarminActivity> = withContext(Dispatchers.IO) {
+        val results = ArrayList<RemoteGarminActivity>()
         var start = 0
         val pageSize = 20
-        val maxPages = 50
+        val maxPages = 60
 
         for (page in 0 until maxPages) {
             val url = "$BASE_URL/activitylist-service/activities/search/activities" +
@@ -84,20 +100,22 @@ class GarminPersonalApiClient(
             var reachedBeforeStartDate = false
             for (i in 0 until activitiesArray.length()) {
                 val obj = activitiesArray.optJSONObject(i) ?: continue
-                val summary = parseActivitySummary(obj, defaultRoutineName) ?: continue
-                if (summary.startTimeEpochMs < sinceEpochMs) {
+                val parsed = parseRemoteGarminActivity(obj, defaultRoutineName, defaultActivityName) ?: continue
+                if (parsed.startTimeEpochMs < sinceEpochMs) {
                     reachedBeforeStartDate = true
                     continue
                 }
-                if (!isStrengthActivity(obj)) continue
-                results.add(summary)
+                results.add(parsed)
             }
 
             if (reachedBeforeStartDate || activitiesArray.length() < pageSize) break
             start += pageSize
         }
 
-        Log.d(TAG, "Found ${results.size} strength activities since $sinceEpochMs")
+        Log.d(
+            TAG,
+            "Found ${results.size} total activities (${results.count { it.isStrength }} strength) since $sinceEpochMs"
+        )
         results
     }
 
@@ -318,35 +336,75 @@ class GarminPersonalApiClient(
         return JSONArray()
     }
 
-    private fun isStrengthActivity(obj: JSONObject): Boolean {
+    private fun extractActivityTypeKey(obj: JSONObject): String {
         val typeObj = obj.optJSONObject("activityType")
-        val typeKey = typeObj?.optString("typeKey", "")
+        return typeObj?.optString("typeKey", "")
             ?.ifBlank { obj.optString("activityTypeKey", "") }
+            ?.trim()
             ?.lowercase()
             .orEmpty()
+    }
+
+    private fun isStrengthTypeKey(typeKey: String): Boolean {
         if (typeKey.isEmpty()) return false
         return typeKey == "strength_training" || typeKey.contains("strength")
     }
 
-    private fun parseActivitySummary(
+    private fun parseRemoteGarminActivity(
         obj: JSONObject,
-        defaultRoutineName: String
-    ): RemoteWorkoutSummary? {
+        defaultRoutineName: String,
+        defaultActivityName: String
+    ): RemoteGarminActivity? {
         val activityId = obj.optLong("activityId", -1L)
         if (activityId <= 0L) return null
 
-        val routineName = obj.optString("activityName", "")
+        val typeKey = extractActivityTypeKey(obj).ifBlank { "other" }
+        val isStrength = isStrengthTypeKey(typeKey)
+        val fallbackName = if (isStrength) defaultRoutineName else defaultActivityName
+        val name = obj.optString("activityName", "")
             .trim()
-            .ifBlank { defaultRoutineName }
+            .ifBlank { fallbackName }
 
         val startTimeEpochMs = parseTimestampEpochMs(obj) ?: return null
-        val durationSeconds = obj.optDouble("duration", 0.0).takeIf { !it.isNaN() && it >= 0.0 } ?: 0.0
+        val durationSeconds = obj.optDouble("duration", 0.0)
+            .takeIf { !it.isNaN() && it >= 0.0 } ?: 0.0
 
-        return RemoteWorkoutSummary(
+        val distanceMeters = obj.optDouble("distance", Double.NaN)
+            .takeIf { !it.isNaN() && it > 0.0 }
+
+        val rawAvgSpeed = obj.optDouble("averageSpeed", Double.NaN)
+            .takeIf { !it.isNaN() && it > 0.0 }
+        val averageSpeedMps = rawAvgSpeed ?: if (distanceMeters != null && durationSeconds > 0.0) {
+            distanceMeters / durationSeconds
+        } else {
+            null
+        }
+
+        val averageHr = obj.optDouble("averageHR", Double.NaN)
+            .takeIf { !it.isNaN() && it > 0.0 }
+            ?.toInt()
+        val maxHr = obj.optDouble("maxHR", Double.NaN)
+            .takeIf { !it.isNaN() && it > 0.0 }
+            ?.toInt()
+        val elevationGainMeters = obj.optDouble("elevationGain", Double.NaN)
+            .takeIf { !it.isNaN() && it > 0.0 }
+        val calories = obj.optDouble("calories", Double.NaN)
+            .takeIf { !it.isNaN() && it > 0.0 }
+            ?.toInt()
+
+        return RemoteGarminActivity(
             activityId = activityId,
-            routineName = routineName,
+            activityName = name,
+            activityTypeKey = typeKey,
+            isStrength = isStrength,
             startTimeEpochMs = startTimeEpochMs,
-            durationSeconds = durationSeconds
+            durationSeconds = durationSeconds,
+            distanceMeters = distanceMeters,
+            averageSpeedMps = averageSpeedMps,
+            averageHr = averageHr,
+            maxHr = maxHr,
+            elevationGainMeters = elevationGainMeters,
+            calories = calories
         )
     }
 

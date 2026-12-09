@@ -10,6 +10,7 @@ import com.strengthjournal.app.data.local.dao.StrengthJournalDao
 import com.strengthjournal.app.data.local.entity.ExerciseMuscleOverrideEntity
 import com.strengthjournal.app.data.local.entity.ExerciseNoteEntity
 import com.strengthjournal.app.data.local.entity.ExerciseSetEntity
+import com.strengthjournal.app.data.local.entity.GarminActivityEntity
 import com.strengthjournal.app.data.local.entity.WorkoutEntity
 import com.strengthjournal.app.data.local.entity.WorkoutNoteEntity
 
@@ -19,9 +20,10 @@ import com.strengthjournal.app.data.local.entity.WorkoutNoteEntity
         ExerciseSetEntity::class,
         WorkoutNoteEntity::class,
         ExerciseNoteEntity::class,
-        ExerciseMuscleOverrideEntity::class
+        ExerciseMuscleOverrideEntity::class,
+        GarminActivityEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class StrengthJournalDatabase : RoomDatabase() {
@@ -43,6 +45,30 @@ abstract class StrengthJournalDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `garmin_activities` (
+                        `garminActivityId` INTEGER NOT NULL,
+                        `activityName` TEXT NOT NULL,
+                        `activityTypeKey` TEXT NOT NULL,
+                        `startTimeEpochMs` INTEGER NOT NULL,
+                        `durationSeconds` REAL NOT NULL,
+                        `distanceMeters` REAL,
+                        `averageSpeedMps` REAL,
+                        `averageHr` INTEGER,
+                        `maxHr` INTEGER,
+                        `elevationGainMeters` REAL,
+                        `calories` INTEGER,
+                        `syncedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`garminActivityId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: StrengthJournalDatabase? = null
 
@@ -53,7 +79,7 @@ abstract class StrengthJournalDatabase : RoomDatabase() {
                     StrengthJournalDatabase::class.java,
                     "strength_journal.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

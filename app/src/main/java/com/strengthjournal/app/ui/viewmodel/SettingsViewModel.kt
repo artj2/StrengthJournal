@@ -8,6 +8,7 @@ import com.strengthjournal.app.StrengthJournalApplication
 import com.strengthjournal.app.data.local.PreferencesRepository
 import com.strengthjournal.app.data.repository.SingleActionResult
 import com.strengthjournal.app.domain.model.ApiKeyDuration
+import com.strengthjournal.app.domain.model.DistanceUnit
 import com.strengthjournal.app.domain.model.HiddenWorkoutItem
 import com.strengthjournal.app.domain.model.SyncRangePreset
 import com.strengthjournal.app.domain.model.UserPreferences
@@ -107,6 +108,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setWeightUnit(unit: WeightUnit) {
         viewModelScope.launch {
             repository.setWeightUnit(unit)
+        }
+    }
+
+    fun setDistanceUnit(unit: DistanceUnit) {
+        viewModelScope.launch {
+            repository.setDistanceUnit(unit)
         }
     }
 
