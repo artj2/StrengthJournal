@@ -291,7 +291,7 @@ fun TrainingLogScreen(
                     }
                     else -> {
                         WeekdayHeaderRow(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
@@ -544,7 +544,7 @@ private fun TrainingLogWeekRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             week.days.forEach { day ->
@@ -583,7 +583,7 @@ private fun TrainingLogDayCell(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier.size(52.dp),
+            modifier = Modifier.size(54.dp),
             contentAlignment = Alignment.Center
         ) {
             when (day.activities.size) {
@@ -597,7 +597,7 @@ private fun TrainingLogDayCell(
                 }
                 1 -> {
                     val act = day.activities[0]
-                    val size = scaleDiameter(act.durationSeconds, minDp = 24f, maxDp = 44f)
+                    val size = scaleDiameter(act.durationSeconds, minDp = 26f, maxDp = 44f)
                     ActivityBubble(
                         activity = act,
                         diameter = size,
@@ -605,77 +605,102 @@ private fun TrainingLogDayCell(
                     )
                 }
                 2 -> {
+                    // Tight diagonal cluster; day.activities is sorted longest-first so smaller draws in front
                     val a1 = day.activities[0]
                     val a2 = day.activities[1]
-                    val d1 = scaleDiameter(a1.durationSeconds, minDp = 20f, maxDp = 28f)
-                    val d2 = scaleDiameter(a2.durationSeconds, minDp = 20f, maxDp = 28f)
+                    val d1 = scaleDiameter(a1.durationSeconds, minDp = 26f, maxDp = 32f)
+                    val d2 = scaleDiameter(a2.durationSeconds, minDp = 26f, maxDp = 32f)
                     ActivityBubble(
                         activity = a1,
                         diameter = d1,
                         borderColor = surfaceColor,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .offset(x = 2.dp, y = 2.dp)
+                        modifier = Modifier.offset(x = (-9.5).dp, y = (-9).dp)
                     )
                     ActivityBubble(
                         activity = a2,
                         diameter = d2,
                         borderColor = surfaceColor,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .offset(x = (-2).dp, y = (-2).dp)
+                        modifier = Modifier.offset(x = 9.5.dp, y = 9.dp)
                     )
                 }
-                else -> {
-                    // 3 activities shown as 3 scaled icon circles in a clean triangle; 4+ adds +N badge
+                3 -> {
+                    // Tight equilateral triangle; longest in back, smaller circles drawn in front
                     val a1 = day.activities[0]
                     val a2 = day.activities[1]
                     val a3 = day.activities[2]
-                    val d1 = scaleDiameter(a1.durationSeconds, minDp = 17f, maxDp = 23f)
-                    val d2 = scaleDiameter(a2.durationSeconds, minDp = 17f, maxDp = 23f)
-                    val d3 = scaleDiameter(a3.durationSeconds, minDp = 17f, maxDp = 23f)
-                    val extraCount = day.activities.size - 3
-                    val verticalShift = if (extraCount > 0) (-4).dp else 0.dp
-
+                    val d1 = scaleDiameter(a1.durationSeconds, minDp = 23f, maxDp = 28f)
+                    val d2 = scaleDiameter(a2.durationSeconds, minDp = 23f, maxDp = 28f)
+                    val d3 = scaleDiameter(a3.durationSeconds, minDp = 23f, maxDp = 28f)
                     ActivityBubble(
                         activity = a1,
                         diameter = d1,
                         borderColor = surfaceColor,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .offset(y = 2.dp + verticalShift)
+                        modifier = Modifier.offset(x = 0.dp, y = (-10).dp)
                     )
                     ActivityBubble(
                         activity = a2,
                         diameter = d2,
                         borderColor = surfaceColor,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .offset(x = 2.dp, y = (-4).dp + verticalShift)
+                        modifier = Modifier.offset(x = (-11).dp, y = 9.dp)
                     )
                     ActivityBubble(
                         activity = a3,
                         diameter = d3,
                         borderColor = surfaceColor,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .offset(x = (-2).dp, y = (-4).dp + verticalShift)
+                        modifier = Modifier.offset(x = 11.dp, y = 9.dp)
+                    )
+                }
+                else -> {
+                    // Tight 2x2 cluster for 4 activities; 5+ adds centered +N badge in the middle
+                    val a1 = day.activities[0]
+                    val a2 = day.activities[1]
+                    val a3 = day.activities[2]
+                    val a4 = day.activities[3]
+                    val d1 = scaleDiameter(a1.durationSeconds, minDp = 22f, maxDp = 26f)
+                    val d2 = scaleDiameter(a2.durationSeconds, minDp = 22f, maxDp = 26f)
+                    val d3 = scaleDiameter(a3.durationSeconds, minDp = 22f, maxDp = 26f)
+                    val d4 = scaleDiameter(a4.durationSeconds, minDp = 22f, maxDp = 26f)
+                    val extraCount = day.activities.size - 4
+
+                    ActivityBubble(
+                        activity = a1,
+                        diameter = d1,
+                        borderColor = surfaceColor,
+                        modifier = Modifier.offset(x = (-10.5).dp, y = (-10.5).dp)
+                    )
+                    ActivityBubble(
+                        activity = a2,
+                        diameter = d2,
+                        borderColor = surfaceColor,
+                        modifier = Modifier.offset(x = 10.5.dp, y = (-10.5).dp)
+                    )
+                    ActivityBubble(
+                        activity = a3,
+                        diameter = d3,
+                        borderColor = surfaceColor,
+                        modifier = Modifier.offset(x = (-10.5).dp, y = 10.5.dp)
+                    )
+                    ActivityBubble(
+                        activity = a4,
+                        diameter = d4,
+                        borderColor = surfaceColor,
+                        modifier = Modifier.offset(x = 10.5.dp, y = 10.5.dp)
                     )
 
                     if (extraCount > 0) {
                         Surface(
-                            modifier = Modifier.align(Alignment.BottomCenter),
+                            modifier = Modifier.align(Alignment.Center),
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            border = BorderStroke(1.dp, surfaceColor)
+                            border = BorderStroke(1.2.dp, surfaceColor)
                         ) {
                             Text(
                                 text = stringResource(R.string.overflow_activities_badge, extraCount),
                                 fontSize = 9.sp,
                                 lineHeight = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
                     }
@@ -711,7 +736,7 @@ private fun ActivityBubble(
 ) {
     val context = LocalContext.current
     val style = ActivityTypeVisuals.resolve(context, activity.canonicalTypeKey, activity.rawTypeKey)
-    val iconSize = (diameter.value * 0.56f).dp
+    val iconSize = (diameter.value * 0.60f).dp
 
     Box(
         modifier = modifier
@@ -720,7 +745,7 @@ private fun ActivityBubble(
             .background(style.color)
             .then(
                 if (borderColor != null) {
-                    Modifier.border(width = 1.4.dp, color = borderColor, shape = CircleShape)
+                    Modifier.border(width = 1.2.dp, color = borderColor, shape = CircleShape)
                 } else {
                     Modifier
                 }
