@@ -9,25 +9,47 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -116,41 +138,10 @@ fun StrengthJournalApp() {
 
             Scaffold(
                 bottomBar = {
-                    NavigationBar {
-                        NavigationBarItem(
-                            selected = selectedTab == TAB_WORKOUTS,
-                            onClick = { selectedTab = TAB_WORKOUTS },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = stringResource(R.string.nav_workouts)
-                                )
-                            },
-                            label = { Text(text = stringResource(R.string.nav_workouts)) }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == TAB_LOG,
-                            onClick = { selectedTab = TAB_LOG },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = stringResource(R.string.nav_log)
-                                )
-                            },
-                            label = { Text(text = stringResource(R.string.nav_log)) }
-                        )
-                        NavigationBarItem(
-                            selected = selectedTab == TAB_EXERCISES,
-                            onClick = { selectedTab = TAB_EXERCISES },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.FitnessCenter,
-                                    contentDescription = stringResource(R.string.nav_exercises)
-                                )
-                            },
-                            label = { Text(text = stringResource(R.string.nav_exercises)) }
-                        )
-                    }
+                    CompactNavigationBar(
+                        selectedTab = selectedTab,
+                        onTabSelected = { selectedTab = it }
+                    )
                 }
             ) { innerPadding ->
                 val workoutsViewModel: WorkoutsViewModel = viewModel()
@@ -281,6 +272,96 @@ fun StrengthJournalApp() {
                 viewModel = settingsViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
+        }
+    }
+}
+
+private data class NavTabSpec(
+    val index: Int,
+    val labelRes: Int,
+    val icon: ImageVector
+)
+
+@Composable
+private fun CompactNavigationBar(
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit
+) {
+    val tabs = listOf(
+        NavTabSpec(TAB_WORKOUTS, R.string.nav_workouts, Icons.Default.History),
+        NavTabSpec(TAB_LOG, R.string.nav_log, Icons.Default.CalendarMonth),
+        NavTabSpec(TAB_EXERCISES, R.string.nav_exercises, Icons.Default.FitnessCenter)
+    )
+
+    Surface(
+        color = NavigationBarDefaults.containerColor,
+        tonalElevation = NavigationBarDefaults.Elevation
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                .height(54.dp)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = selectedTab == tab.index
+                val label = stringResource(tab.labelRes)
+                val iconTint = if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val labelColor = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(54.dp)
+                        .selectable(
+                            selected = selected,
+                            onClick = { onTabSelected(tab.index) },
+                            role = Role.Tab
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    Color.Transparent
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = label,
+                            tint = iconTint,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = labelColor,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
