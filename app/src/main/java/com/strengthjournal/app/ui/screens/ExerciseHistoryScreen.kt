@@ -73,9 +73,9 @@ fun ExerciseHistoryScreen(
     var showNoteDialog by remember { mutableStateOf(false) }
     var showMuscleDialog by remember { mutableStateOf(false) }
 
-    val musclesLabel = uiState.muscleGroups.joinToString(", ") { group ->
-        context.getString(group.labelRes)
-    }
+    val musclesLabel = uiState.muscleGroups
+        .map { stringResource(it.labelRes) }
+        .joinToString(", ")
 
     Scaffold(
         modifier = modifier.fillMaxSize(),

@@ -271,58 +271,7 @@ class StrengthJournalRepository(
 
     private fun computeLastSessionStats(
         sets: List<com.strengthjournal.app.data.local.dao.VisibleExerciseSetRow>
-    ): LastExerciseSessionStats {
-        val repValues = sets.mapNotNull { it.reps?.takeIf { r -> r > 0 } }
-        val repsValue: Int?
-        val repsAreAveraged: Boolean
-        val durationSeconds: Double?
-        val durationIsAveraged: Boolean
-
-        if (repValues.isNotEmpty()) {
-            repsValue = repValues.average().roundToInt()
-            repsAreAveraged = repValues.distinct().size > 1
-            durationSeconds = null
-            durationIsAveraged = false
-        } else {
-            val durValues = sets.mapNotNull { it.durationSeconds?.takeIf { d -> d > 0.0 } }
-            repsValue = null
-            repsAreAveraged = false
-            if (durValues.isNotEmpty()) {
-                durationSeconds = durValues.average()
-                durationIsAveraged = durValues.map { it.roundToInt() }.distinct().size > 1
-            } else {
-                durationSeconds = null
-                durationIsAveraged = false
-            }
-        }
-
-        val weightedValues = sets.mapNotNull { it.weightGrams?.takeIf { w -> w > 0.0 } }
-        val bodyweightSetCount = sets.size - weightedValues.size
-        val averageWeightGrams: Double?
-        val weightIsAveraged: Boolean
-        val includesBodyweightSets: Boolean
-
-        if (weightedValues.isNotEmpty()) {
-            averageWeightGrams = weightedValues.average()
-            weightIsAveraged = (weightedValues.max() - weightedValues.min()) > 1.0
-            includesBodyweightSets = bodyweightSetCount > 0
-        } else {
-            averageWeightGrams = null
-            weightIsAveraged = false
-            includesBodyweightSets = false
-        }
-
-        return LastExerciseSessionStats(
-            setCount = sets.size,
-            repsValue = repsValue,
-            repsAreAveraged = repsAreAveraged,
-            durationSeconds = durationSeconds,
-            durationIsAveraged = durationIsAveraged,
-            averageWeightGrams = averageWeightGrams,
-            weightIsAveraged = weightIsAveraged,
-            includesBodyweightSets = includesBodyweightSets
-        )
-    }
+    ): LastExerciseSessionStats = Companion.computeLastSessionStats(sets)
 
     fun observeExerciseMuscleOverride(exerciseKey: String): Flow<List<MuscleGroup>?> {
         return dao.observeExerciseMuscleOverride(exerciseKey).map { entity ->
@@ -621,39 +570,11 @@ class StrengthJournalRepository(
         workoutId: Long,
         remoteSets: List<RemoteExerciseSet>,
         fallbackExerciseName: String
-    ): List<ExerciseSetEntity> {
-        val activeSets = remoteSets.filter { !it.isRest }
-        val entities = ArrayList<ExerciseSetEntity>(activeSets.size)
-        var blockIndex = 0
-        var previousKey: String? = null
-
-        activeSets.forEachIndexed { index, set ->
-            val key = ExerciseNameFormatter.buildExerciseKey(set.category, set.name)
-            val displayName = ExerciseNameFormatter.formatDisplayName(
-                category = set.category,
-                name = set.name,
-                fallbackName = fallbackExerciseName
-            )
-            if (previousKey != null && previousKey != key) {
-                blockIndex++
-            }
-            previousKey = key
-
-            entities.add(
-                ExerciseSetEntity(
-                    workoutId = workoutId,
-                    setOrder = index,
-                    blockIndex = blockIndex,
-                    exerciseKey = key,
-                    exerciseName = displayName,
-                    reps = set.reps,
-                    weightGrams = set.weightGrams,
-                    durationSeconds = set.durationSeconds
-                )
-            )
-        }
-        return entities
-    }
+    ): List<ExerciseSetEntity> = Companion.buildChronologicalSetEntities(
+        workoutId = workoutId,
+        remoteSets = remoteSets,
+        fallbackExerciseName = fallbackExerciseName
+    )
 
     private fun ExerciseSetEntity.toDomain() = ExerciseSetItem(
         id = id,
@@ -668,5 +589,98 @@ class StrengthJournalRepository(
 
     companion object {
         private const val TAG = "StrengthJournalRepo"
+
+        internal fun buildChronologicalSetEntities(
+            workoutId: Long,
+            remoteSets: List<RemoteExerciseSet>,
+            fallbackExerciseName: String
+        ): List<ExerciseSetEntity> {
+            val activeSets = remoteSets.filter { !it.isRest }
+            val entities = ArrayList<ExerciseSetEntity>(activeSets.size)
+            var blockIndex = 0
+            var previousKey: String? = null
+
+            activeSets.forEachIndexed { index, set ->
+                val key = ExerciseNameFormatter.buildExerciseKey(set.category, set.name)
+                val displayName = ExerciseNameFormatter.formatDisplayName(
+                    category = set.category,
+                    name = set.name,
+                    fallbackName = fallbackExerciseName
+                )
+                if (previousKey != null && previousKey != key) {
+                    blockIndex++
+                }
+                previousKey = key
+
+                entities.add(
+                    ExerciseSetEntity(
+                        workoutId = workoutId,
+                        setOrder = index,
+                        blockIndex = blockIndex,
+                        exerciseKey = key,
+                        exerciseName = displayName,
+                        reps = set.reps,
+                        weightGrams = set.weightGrams,
+                        durationSeconds = set.durationSeconds
+                    )
+                )
+            }
+            return entities
+        }
+
+        internal fun computeLastSessionStats(
+            sets: List<com.strengthjournal.app.data.local.dao.VisibleExerciseSetRow>
+        ): LastExerciseSessionStats {
+            val repValues = sets.mapNotNull { it.reps?.takeIf { r -> r > 0 } }
+            val repsValue: Int?
+            val repsAreAveraged: Boolean
+            val durationSeconds: Double?
+            val durationIsAveraged: Boolean
+
+            if (repValues.isNotEmpty()) {
+                repsValue = repValues.average().roundToInt()
+                repsAreAveraged = repValues.distinct().size > 1
+                durationSeconds = null
+                durationIsAveraged = false
+            } else {
+                val durValues = sets.mapNotNull { it.durationSeconds?.takeIf { d -> d > 0.0 } }
+                repsValue = null
+                repsAreAveraged = false
+                if (durValues.isNotEmpty()) {
+                    durationSeconds = durValues.average()
+                    durationIsAveraged = durValues.map { it.roundToInt() }.distinct().size > 1
+                } else {
+                    durationSeconds = null
+                    durationIsAveraged = false
+                }
+            }
+
+            val weightedValues = sets.mapNotNull { it.weightGrams?.takeIf { w -> w > 0.0 } }
+            val bodyweightSetCount = sets.size - weightedValues.size
+            val averageWeightGrams: Double?
+            val weightIsAveraged: Boolean
+            val includesBodyweightSets: Boolean
+
+            if (weightedValues.isNotEmpty()) {
+                averageWeightGrams = weightedValues.average()
+                weightIsAveraged = (weightedValues.max() - weightedValues.min()) > 1.0
+                includesBodyweightSets = bodyweightSetCount > 0
+            } else {
+                averageWeightGrams = null
+                weightIsAveraged = false
+                includesBodyweightSets = false
+            }
+
+            return LastExerciseSessionStats(
+                setCount = sets.size,
+                repsValue = repsValue,
+                repsAreAveraged = repsAreAveraged,
+                durationSeconds = durationSeconds,
+                durationIsAveraged = durationIsAveraged,
+                averageWeightGrams = averageWeightGrams,
+                weightIsAveraged = weightIsAveraged,
+                includesBodyweightSets = includesBodyweightSets
+            )
+        }
     }
 }
