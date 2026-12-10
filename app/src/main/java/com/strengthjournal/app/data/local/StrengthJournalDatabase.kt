@@ -24,13 +24,13 @@ import com.strengthjournal.app.data.local.entity.WorkoutNoteEntity
         GarminActivityEntity::class
     ],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class StrengthJournalDatabase : RoomDatabase() {
     abstract fun strengthJournalDao(): StrengthJournalDao
 
     companion object {
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -45,7 +45,7 @@ abstract class StrengthJournalDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """

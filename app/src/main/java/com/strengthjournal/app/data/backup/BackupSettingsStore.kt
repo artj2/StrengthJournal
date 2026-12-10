@@ -1,6 +1,7 @@
 package com.strengthjournal.app.data.backup
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,21 +30,20 @@ class BackupSettingsStore(context: Context) {
     }
 
     fun setCloudBackupEnabled(enabled: Boolean) {
-        prefs.edit().apply {
+        prefs.edit {
             putBoolean(KEY_CLOUD_BACKUP_ENABLED, enabled)
             if (enabled) {
                 putBoolean(KEY_HAS_EVER_BEEN_ENABLED, true)
                 putBoolean(KEY_QUOTA_EXCEEDED, false)
             }
-            apply()
         }
         _state.value = readState()
     }
 
     fun clearQuotaExceeded() {
-        prefs.edit()
-            .putBoolean(KEY_QUOTA_EXCEEDED, false)
-            .apply()
+        prefs.edit {
+            putBoolean(KEY_QUOTA_EXCEEDED, false)
+        }
         _state.value = readState()
     }
 
@@ -75,17 +75,17 @@ class BackupSettingsStore(context: Context) {
 
         fun recordQuotaExceeded(context: Context, backupDataBytes: Long, quotaBytes: Long) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit()
-                .putBoolean(KEY_QUOTA_EXCEEDED, true)
-                .putLong(KEY_LAST_EXCEEDED_DATA_BYTES, backupDataBytes)
-                .putLong(KEY_LAST_QUOTA_BYTES, quotaBytes)
-                .apply()
+            prefs.edit {
+                putBoolean(KEY_QUOTA_EXCEEDED, true)
+                putLong(KEY_LAST_EXCEEDED_DATA_BYTES, backupDataBytes)
+                putLong(KEY_LAST_QUOTA_BYTES, quotaBytes)
+            }
         }
 
         fun clearQuotaExceededFlag(context: Context) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (prefs.getBoolean(KEY_QUOTA_EXCEEDED, false)) {
-                prefs.edit().putBoolean(KEY_QUOTA_EXCEEDED, false).apply()
+                prefs.edit { putBoolean(KEY_QUOTA_EXCEEDED, false) }
             }
         }
     }

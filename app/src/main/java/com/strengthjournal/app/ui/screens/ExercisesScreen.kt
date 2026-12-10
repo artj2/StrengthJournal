@@ -418,9 +418,9 @@ private fun ExerciseDirectoryCard(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val musclesLabel = item.muscleGroups.joinToString(", ") { group ->
-        context.getString(group.labelRes)
-    }
+    val musclesLabel = item.muscleGroups
+        .map { stringResource(it.labelRes) }
+        .joinToString(", ")
     val lastSessionSummary = Formatters.formatLastSessionSummary(
         context = context,
         lastPerformedEpochMs = item.lastPerformedEpochMs,

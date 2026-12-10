@@ -806,16 +806,19 @@ private fun DayActivitiesSheetContent(
 
         chronological.forEach { activity ->
             val style = ActivityTypeVisuals.resolve(context, activity.canonicalTypeKey, activity.rawTypeKey)
+            val strengthExerciseCountLabel = if (activity.isStrength && activity.exerciseCount > 0) {
+                pluralStringResource(
+                    R.plurals.strength_exercise_count,
+                    activity.exerciseCount,
+                    activity.exerciseCount
+                )
+            } else {
+                null
+            }
             val subtitleParts = buildList {
                 Formatters.formatWorkoutDuration(context, activity.durationSeconds)?.let { add(it) }
-                if (activity.isStrength && activity.exerciseCount > 0) {
-                    add(
-                        context.resources.getQuantityString(
-                            R.plurals.strength_exercise_count,
-                            activity.exerciseCount,
-                            activity.exerciseCount
-                        )
-                    )
+                if (strengthExerciseCountLabel != null) {
+                    add(strengthExerciseCountLabel)
                 } else {
                     activity.distanceMeters?.let { add(Formatters.formatDistance(context, it, distanceUnit)) }
                     activity.averageSpeedMps?.let { mps ->

@@ -541,14 +541,13 @@ fun SettingsScreen(
                         )
 
                         if (backupSettings.enabled || backupSettings.hasEverBeenEnabled) {
+                            val backupSettingsUnavailableMsg = stringResource(R.string.cloud_backup_settings_unavailable)
                             OutlinedButton(
                                 onClick = {
                                     val opened = openAndroidBackupSettings(context)
                                     if (!opened) {
                                         coroutineScope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                context.getString(R.string.cloud_backup_settings_unavailable)
-                                            )
+                                            snackbarHostState.showSnackbar(backupSettingsUnavailableMsg)
                                         }
                                     }
                                 }
