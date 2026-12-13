@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EditNote
@@ -48,13 +50,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +87,8 @@ fun WorkoutsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val haptics = LocalHapticFeedback.current
+    val pullToRefreshState = rememberPullToRefreshState()
 
     BackHandler(enabled = uiState.isRoutineFilterMode) {
         viewModel.closeRoutineFilterMode()
@@ -162,56 +171,77 @@ fun WorkoutsScreen(
                     )
                 }
 
-                when {
-                    uiState.isLoading -> Unit
-                    uiState.totalWorkoutCount == 0 && !uiState.hasApiKey -> {
-                        EmptyWorkoutsState(
-                            title = stringResource(R.string.empty_no_api_key_title),
-                            body = stringResource(R.string.empty_no_api_key_body),
-                            actionLabel = stringResource(R.string.action_open_settings),
-                            onAction = onOpenSettings
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .pullToRefresh(
+                            isRefreshing = false,
+                            state = pullToRefreshState,
+                            enabled = !uiState.isSyncing && !uiState.isLoading,
+                            onRefresh = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.synchronise()
+                            }
                         )
-                    }
-                    uiState.totalWorkoutCount == 0 -> {
-                        EmptyWorkoutsState(
-                            title = stringResource(R.string.empty_no_workouts_title),
-                            body = stringResource(R.string.empty_no_workouts_body),
-                            actionLabel = stringResource(R.string.action_synchronise),
-                            onAction = { viewModel.synchronise() },
-                            actionEnabled = !uiState.isSyncing
-                        )
-                    }
-                    uiState.workouts.isEmpty() -> {
-                        EmptyWorkoutsState(
-                            title = stringResource(R.string.empty_no_matching_workouts_title),
-                            body = stringResource(R.string.empty_no_matching_workouts_body),
-                            actionLabel = stringResource(R.string.action_clear_filters),
-                            onAction = { viewModel.clearFilters() },
-                            outlinedAction = true
-                        )
-                    }
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 6.dp,
-                                bottom = 20.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(
-                                items = uiState.workouts,
-                                key = { it.workoutId }
-                            ) { workout ->
-                                WorkoutSummaryCard(
-                                    workout = workout,
-                                    onClick = { onWorkoutClick(workout.workoutId) }
-                                )
+                ) {
+                    when {
+                        uiState.isLoading -> Unit
+                        uiState.totalWorkoutCount == 0 && !uiState.hasApiKey -> {
+                            EmptyWorkoutsState(
+                                title = stringResource(R.string.empty_no_api_key_title),
+                                body = stringResource(R.string.empty_no_api_key_body),
+                                actionLabel = stringResource(R.string.action_open_settings),
+                                onAction = onOpenSettings
+                            )
+                        }
+                        uiState.totalWorkoutCount == 0 -> {
+                            EmptyWorkoutsState(
+                                title = stringResource(R.string.empty_no_workouts_title),
+                                body = stringResource(R.string.empty_no_workouts_body),
+                                actionLabel = stringResource(R.string.action_synchronise),
+                                onAction = { viewModel.synchronise() },
+                                actionEnabled = !uiState.isSyncing
+                            )
+                        }
+                        uiState.workouts.isEmpty() -> {
+                            EmptyWorkoutsState(
+                                title = stringResource(R.string.empty_no_matching_workouts_title),
+                                body = stringResource(R.string.empty_no_matching_workouts_body),
+                                actionLabel = stringResource(R.string.action_clear_filters),
+                                onAction = { viewModel.clearFilters() },
+                                outlinedAction = true
+                            )
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 6.dp,
+                                    bottom = 20.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(
+                                    items = uiState.workouts,
+                                    key = { it.workoutId }
+                                ) { workout ->
+                                    WorkoutSummaryCard(
+                                        workout = workout,
+                                        onClick = { onWorkoutClick(workout.workoutId) }
+                                    )
+                                }
                             }
                         }
                     }
+
+                    PullToRefreshDefaults.Indicator(
+                        state = pullToRefreshState,
+                        isRefreshing = false,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
                 }
             }
         }
@@ -578,6 +608,7 @@ private fun EmptyWorkoutsState(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
