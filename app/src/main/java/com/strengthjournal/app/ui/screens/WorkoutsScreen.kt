@@ -100,7 +100,11 @@ fun WorkoutsScreen(
                 title = { Text(text = stringResource(R.string.app_name)) },
                 actions = {
                     IconButton(
-                        onClick = { viewModel.synchronise() },
+                        onClick = {
+                            if (!uiState.isLoading) {
+                                viewModel.synchronise()
+                            }
+                        },
                         enabled = !uiState.isSyncing
                     ) {
                         if (uiState.isSyncing) {
@@ -136,11 +140,13 @@ fun WorkoutsScreen(
                     .fillMaxSize()
                     .widthIn(max = 600.dp)
             ) {
-                ApiKeyExpiryBanner(
-                    expiryState = uiState.apiKeyExpiryState,
-                    onClick = onOpenSettings,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
+                if (!uiState.isLoading) {
+                    ApiKeyExpiryBanner(
+                        expiryState = uiState.apiKeyExpiryState,
+                        onClick = onOpenSettings,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                }
 
                 if (uiState.totalWorkoutCount > 0) {
                     WorkoutsSearchAndFilterBar(
@@ -157,6 +163,7 @@ fun WorkoutsScreen(
                 }
 
                 when {
+                    uiState.isLoading -> Unit
                     uiState.totalWorkoutCount == 0 && !uiState.hasApiKey -> {
                         EmptyWorkoutsState(
                             title = stringResource(R.string.empty_no_api_key_title),

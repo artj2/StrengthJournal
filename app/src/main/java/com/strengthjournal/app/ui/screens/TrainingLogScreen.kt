@@ -56,6 +56,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -100,12 +101,19 @@ fun TrainingLogScreen(
     viewModel: TrainingLogViewModel,
     onOpenWorkoutDetail: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    onContentReady: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val currentYear = remember { LocalDate.now(ZoneId.systemDefault()).year }
+
+    if (!uiState.isLoading) {
+        SideEffect {
+            onContentReady()
+        }
+    }
 
     var sheetState by remember { mutableStateOf<LogSheetState?>(null) }
 
@@ -130,7 +138,11 @@ fun TrainingLogScreen(
                 title = { Text(text = stringResource(R.string.training_log_title)) },
                 actions = {
                     IconButton(
-                        onClick = { viewModel.synchronise() },
+                        onClick = {
+                            if (!uiState.isLoading) {
+                                viewModel.synchronise()
+                            }
+                        },
                         enabled = !uiState.isSyncing
                     ) {
                         if (uiState.isSyncing) {
@@ -194,11 +206,13 @@ fun TrainingLogScreen(
                     .fillMaxSize()
                     .widthIn(max = 600.dp)
             ) {
-                ApiKeyExpiryBanner(
-                    expiryState = uiState.apiKeyExpiryState,
-                    onClick = onOpenSettings,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
+                if (!uiState.isLoading) {
+                    ApiKeyExpiryBanner(
+                        expiryState = uiState.apiKeyExpiryState,
+                        onClick = onOpenSettings,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
 
                 if (hasActiveFilter) {
                     val selectedLabels = uiState.availableActivityTypes
@@ -263,6 +277,7 @@ fun TrainingLogScreen(
                 }
 
                 when {
+                    uiState.isLoading -> Unit
                     uiState.totalActivityCount == 0 && !uiState.hasApiKey -> {
                         EmptyLogState(
                             title = stringResource(R.string.empty_no_api_key_title),

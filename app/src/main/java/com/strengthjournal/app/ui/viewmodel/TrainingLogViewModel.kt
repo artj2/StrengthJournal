@@ -29,6 +29,7 @@ import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
 data class TrainingLogUiState(
+    val isLoading: Boolean = true,
     val weeks: List<TrainingLogWeek> = emptyList(),
     val totalActivityCount: Int = 0,
     val filteredActivityCount: Int = 0,
@@ -84,6 +85,7 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
         val weeks = buildWeeks(filtered)
 
         TrainingLogUiState(
+            isLoading = false,
             weeks = weeks,
             totalActivityCount = allActivities.size,
             filteredActivityCount = filtered.size,
