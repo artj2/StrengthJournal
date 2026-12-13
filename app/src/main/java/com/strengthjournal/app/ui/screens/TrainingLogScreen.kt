@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -53,6 +55,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +71,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +114,8 @@ fun TrainingLogScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val pullToRefreshState = rememberPullToRefreshState()
     val currentYear = remember { LocalDate.now(ZoneId.systemDefault()).year }
 
     if (!uiState.isLoading) {
@@ -276,71 +285,98 @@ fun TrainingLogScreen(
                     )
                 }
 
-                when {
-                    uiState.isLoading -> Unit
-                    uiState.totalActivityCount == 0 && !uiState.hasApiKey -> {
-                        EmptyLogState(
-                            title = stringResource(R.string.empty_no_api_key_title),
-                            body = stringResource(R.string.empty_no_api_key_body),
-                            actionLabel = stringResource(R.string.action_open_settings),
-                            onAction = onOpenSettings
-                        )
-                    }
-                    uiState.totalActivityCount == 0 -> {
-                        EmptyLogState(
-                            title = stringResource(R.string.empty_log_no_activities_title),
-                            body = stringResource(R.string.empty_log_no_activities_body),
-                            actionLabel = stringResource(R.string.action_synchronise),
-                            onAction = viewModel::synchronise,
-                            actionEnabled = !uiState.isSyncing
-                        )
-                    }
-                    uiState.weeks.isEmpty() -> {
-                        EmptyLogState(
-                            title = stringResource(R.string.empty_log_no_matching_title),
-                            body = stringResource(R.string.empty_log_no_matching_body),
-                            actionLabel = stringResource(R.string.action_clear_filters),
-                            onAction = viewModel::clearActivityTypeFilter,
-                            outlinedAction = true
-                        )
-                    }
-                    else -> {
-                        WeekdayHeaderRow(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                val showCalendarWeeks = !uiState.isLoading &&
+                    uiState.totalActivityCount > 0 &&
+                    uiState.weeks.isNotEmpty()
 
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 20.dp)
-                        ) {
-                            items(
-                                items = uiState.weeks,
-                                key = { it.weekStartMonday.toEpochDay() }
-                            ) { week ->
-                                TrainingLogWeekRow(
-                                    week = week,
-                                    currentYear = currentYear,
-                                    onDayClick = { day ->
-                                        when (day.activities.size) {
-                                            0 -> Unit
-                                            1 -> {
-                                                val only = day.activities.first()
-                                                if (only.isStrength) {
-                                                    onOpenWorkoutDetail(only.activityId)
-                                                } else {
-                                                    sheetState = LogSheetState.SingleActivity(only)
+                if (showCalendarWeeks) {
+                    WeekdayHeaderRow(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .pullToRefresh(
+                            isRefreshing = false,
+                            state = pullToRefreshState,
+                            enabled = !uiState.isSyncing && !uiState.isLoading,
+                            onRefresh = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.synchronise()
+                            }
+                        )
+                ) {
+                    when {
+                        uiState.isLoading -> Unit
+                        uiState.totalActivityCount == 0 && !uiState.hasApiKey -> {
+                            EmptyLogState(
+                                title = stringResource(R.string.empty_no_api_key_title),
+                                body = stringResource(R.string.empty_no_api_key_body),
+                                actionLabel = stringResource(R.string.action_open_settings),
+                                onAction = onOpenSettings
+                            )
+                        }
+                        uiState.totalActivityCount == 0 -> {
+                            EmptyLogState(
+                                title = stringResource(R.string.empty_log_no_activities_title),
+                                body = stringResource(R.string.empty_log_no_activities_body),
+                                actionLabel = stringResource(R.string.action_synchronise),
+                                onAction = viewModel::synchronise,
+                                actionEnabled = !uiState.isSyncing
+                            )
+                        }
+                        uiState.weeks.isEmpty() -> {
+                            EmptyLogState(
+                                title = stringResource(R.string.empty_log_no_matching_title),
+                                body = stringResource(R.string.empty_log_no_matching_body),
+                                actionLabel = stringResource(R.string.action_clear_filters),
+                                onAction = viewModel::clearActivityTypeFilter,
+                                outlinedAction = true
+                            )
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(bottom = 20.dp)
+                            ) {
+                                items(
+                                    items = uiState.weeks,
+                                    key = { it.weekStartMonday.toEpochDay() }
+                                ) { week ->
+                                    TrainingLogWeekRow(
+                                        week = week,
+                                        currentYear = currentYear,
+                                        onDayClick = { day ->
+                                            when (day.activities.size) {
+                                                0 -> Unit
+                                                1 -> {
+                                                    val only = day.activities.first()
+                                                    if (only.isStrength) {
+                                                        onOpenWorkoutDetail(only.activityId)
+                                                    } else {
+                                                        sheetState = LogSheetState.SingleActivity(only)
+                                                    }
+                                                }
+                                                else -> {
+                                                    sheetState = LogSheetState.DayList(day)
                                                 }
                                             }
-                                            else -> {
-                                                sheetState = LogSheetState.DayList(day)
-                                            }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
                         }
                     }
+
+                    PullToRefreshDefaults.Indicator(
+                        state = pullToRefreshState,
+                        isRefreshing = false,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
                 }
             }
         }
@@ -1061,6 +1097,7 @@ private fun EmptyLogState(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
