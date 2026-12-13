@@ -64,10 +64,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.strengthjournal.app.R
 import com.strengthjournal.app.domain.model.WorkoutSummary
@@ -222,7 +226,7 @@ fun WorkoutsScreen(
                                     top = 6.dp,
                                     bottom = 20.dp
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(
                                     items = uiState.workouts,
@@ -507,12 +511,12 @@ private fun WorkoutSummaryCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(horizontal = 14.dp, vertical = 11.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -546,7 +550,7 @@ private fun WorkoutSummaryCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             Text(
                 text = workout.routineName,
@@ -554,7 +558,7 @@ private fun WorkoutSummaryCard(
                 fontWeight = FontWeight.SemiBold
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             if (workout.exerciseNames.isEmpty()) {
                 Surface(
@@ -582,15 +586,30 @@ private fun WorkoutSummaryCard(
                     }
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    workout.exerciseNames.forEach { exerciseName ->
-                        Text(
-                            text = "• $exerciseName",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                val dotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                val exercisesText = remember(workout.exerciseNames, dotColor) {
+                    buildAnnotatedString {
+                        workout.exerciseNames.forEachIndexed { index, exerciseName ->
+                            if (index > 0) {
+                                withStyle(
+                                    SpanStyle(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = dotColor
+                                    )
+                                ) {
+                                    append(" \u2022 ")
+                                }
+                            }
+                            append(exerciseName)
+                        }
                     }
                 }
+                Text(
+                    text = exercisesText,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
