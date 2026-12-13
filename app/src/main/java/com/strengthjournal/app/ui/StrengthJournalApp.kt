@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.strengthjournal.app.R
@@ -109,9 +111,19 @@ private data class DirectTabJump(
 )
 
 @Composable
-fun StrengthJournalApp() {
+fun StrengthJournalApp(
+    onInitialContentReady: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val application = LocalContext.current.applicationContext as Application
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = currentBackStackEntry?.destination?.route
+
+    if (currentRoute != null && currentRoute != Routes.HOME) {
+        SideEffect {
+            onInitialContentReady()
+        }
+    }
 
     NavHost(
         navController = navController,
@@ -272,6 +284,7 @@ fun StrengthJournalApp() {
                                     onOpenSettings = {
                                         navController.navigate(Routes.SETTINGS)
                                     },
+                                    onContentReady = onInitialContentReady,
                                     modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
                                 )
                             }

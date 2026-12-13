@@ -7,10 +7,12 @@ import com.strengthjournal.app.StrengthJournalApplication
 import com.strengthjournal.app.domain.model.ExerciseDirectoryItem
 import com.strengthjournal.app.domain.model.MuscleGroup
 import com.strengthjournal.app.domain.model.WeightUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
 data class MuscleFilterOption(
@@ -19,6 +21,7 @@ data class MuscleFilterOption(
 )
 
 data class ExercisesUiState(
+    val isLoading: Boolean = true,
     val exercises: List<ExerciseDirectoryItem> = emptyList(),
     val totalExerciseCount: Int = 0,
     val filteredMuscleOptions: List<MuscleFilterOption> = emptyList(),
@@ -108,6 +111,7 @@ class ExercisesViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         ExercisesUiState(
+            isLoading = false,
             exercises = filteredExercises,
             totalExerciseCount = allExercises.size,
             filteredMuscleOptions = matchingOptions,
@@ -117,11 +121,13 @@ class ExercisesViewModel(application: Application) : AndroidViewModel(applicatio
             muscleFilterQuery = filter.muscleFilterQuery,
             weightUnit = prefs.weightUnit
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = ExercisesUiState()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = ExercisesUiState()
+        )
 
     fun onSearchQueryChange(query: String) {
         searchQuery.value = query

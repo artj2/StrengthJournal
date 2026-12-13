@@ -25,6 +25,7 @@ data class RoutineOption(
 )
 
 data class WorkoutsUiState(
+    val isLoading: Boolean = true,
     val workouts: List<WorkoutSummary> = emptyList(),
     val totalWorkoutCount: Int = 0,
     val filteredRoutineOptions: List<RoutineOption> = emptyList(),
@@ -108,6 +109,7 @@ class WorkoutsViewModel(application: Application) : AndroidViewModel(application
         }
 
         WorkoutsUiState(
+            isLoading = false,
             workouts = filteredWorkouts,
             totalWorkoutCount = allWorkouts.size,
             filteredRoutineOptions = matchingRoutineOptions,

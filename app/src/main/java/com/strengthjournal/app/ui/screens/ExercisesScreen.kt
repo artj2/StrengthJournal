@@ -122,6 +122,7 @@ fun ExercisesScreen(
                 }
 
                 when {
+                    uiState.isLoading -> Unit
                     uiState.totalExerciseCount == 0 -> {
                         EmptyExercisesState(
                             title = stringResource(R.string.empty_no_exercises_title),
