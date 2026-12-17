@@ -3,11 +3,13 @@ package com.strengthjournal.app.ui
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,15 +37,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,23 +124,23 @@ private object Routes {
     }
 }
 
-private object CompanionRoutes {
-    const val WORKOUTS = "companion_workouts"
-    const val WORKOUT_DETAIL = "companion_workout_detail/{workoutId}"
-    const val EXERCISE_HISTORY =
-        "companion_exercise_history?exerciseKey={exerciseKey}&exerciseName={exerciseName}&highlightWorkoutId={highlightWorkoutId}"
+private sealed interface CompanionScreen {
+    val stateKey: String
 
-    fun workoutDetail(workoutId: Long) = "companion_workout_detail/$workoutId"
+    data object Workouts : CompanionScreen {
+        override val stateKey: String = "companion_workouts"
+    }
 
-    fun exerciseHistory(
-        exerciseKey: String,
-        exerciseName: String,
-        highlightWorkoutId: Long? = null
-    ): String {
-        val encodedKey = Uri.encode(exerciseKey)
-        val encodedName = Uri.encode(exerciseName)
-        val highlight = highlightWorkoutId ?: -1L
-        return "companion_exercise_history?exerciseKey=$encodedKey&exerciseName=$encodedName&highlightWorkoutId=$highlight"
+    data class WorkoutDetail(val workoutId: Long) : CompanionScreen {
+        override val stateKey: String = "companion_detail_$workoutId"
+    }
+
+    data class ExerciseHistory(
+        val exerciseKey: String,
+        val exerciseName: String,
+        val highlightWorkoutId: Long?
+    ) : CompanionScreen {
+        override val stateKey: String = "companion_history_${exerciseKey}_${highlightWorkoutId ?: -1L}"
     }
 }
 
@@ -489,10 +493,22 @@ private fun StrengthPlanWithWorkoutsPager(
     // Page 1 (right, default): active Planned Strength workout
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
     val coroutineScope = rememberCoroutineScope()
-    val companionNavController = rememberNavController()
     val companionWorkoutsViewModel: WorkoutsViewModel = viewModel()
     val companionWorkoutsUiState by companionWorkoutsViewModel.uiState.collectAsStateWithLifecycle()
-    val companionBackStackEntry by companionNavController.currentBackStackEntryAsState()
+    val companionStack = remember { mutableStateListOf<CompanionScreen>(CompanionScreen.Workouts) }
+    val saveableStateHolder = rememberSaveableStateHolder()
+
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != 0) {
+            companionWorkoutsViewModel.closeRoutineFilterMode()
+        }
+    }
+
+    fun popCompanionStack() {
+        if (companionStack.size > 1) {
+            companionStack.removeAt(companionStack.lastIndex)
+        }
+    }
 
     HorizontalPager(
         state = pagerState,
@@ -500,95 +516,79 @@ private fun StrengthPlanWithWorkoutsPager(
         modifier = Modifier.fillMaxSize()
     ) { page ->
         if (page == 0) {
-            NavHost(
-                navController = companionNavController,
-                startDestination = CompanionRoutes.WORKOUTS,
-                enterTransition = {
-                    slideInHorizontally(
-                        animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-                        initialOffsetX = { fullWidth -> fullWidth }
-                    )
+            val currentScreen = companionStack.last()
+            AnimatedContent(
+                targetState = currentScreen,
+                transitionSpec = {
+                    val forward = companionScreenDepth(targetState) >= companionScreenDepth(initialState)
+                    if (forward) {
+                        slideInHorizontally(
+                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> fullWidth }
+                        ) togetherWith slideOutHorizontally(
+                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> -(fullWidth / 5) }
+                        )
+                    } else {
+                        slideInHorizontally(
+                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> -(fullWidth / 5) }
+                        ) togetherWith slideOutHorizontally(
+                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> fullWidth }
+                        )
+                    }
                 },
-                exitTransition = {
-                    slideOutHorizontally(
-                        animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-                        targetOffsetX = { fullWidth -> -(fullWidth / 5) }
-                    )
-                },
-                popEnterTransition = {
-                    slideInHorizontally(
-                        animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-                        initialOffsetX = { fullWidth -> -(fullWidth / 5) }
-                    )
-                },
-                popExitTransition = {
-                    slideOutHorizontally(
-                        animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-                        targetOffsetX = { fullWidth -> fullWidth }
-                    )
-                }
-            ) {
-                composable(CompanionRoutes.WORKOUTS) {
-                    WorkoutsScreen(
-                        viewModel = companionWorkoutsViewModel,
-                        onWorkoutClick = { workoutId ->
-                            companionNavController.navigate(CompanionRoutes.workoutDetail(workoutId))
-                        },
-                        onOpenSettings = onOpenSettings,
-                        modifier = Modifier.navigationBarsPadding()
-                    )
-                }
-
-                composable(
-                    route = CompanionRoutes.WORKOUT_DETAIL,
-                    arguments = listOf(navArgument("workoutId") { type = NavType.LongType })
-                ) { entry ->
-                    val workoutId = entry.arguments?.getLong("workoutId") ?: return@composable
-                    val detailViewModel: WorkoutDetailViewModel = viewModel(
-                        factory = WorkoutDetailViewModel.Factory(application, workoutId)
-                    )
-                    WorkoutDetailScreen(
-                        viewModel = detailViewModel,
-                        onNavigateBack = { companionNavController.popBackStack() },
-                        onExerciseClick = { key, name, originWorkoutId ->
-                            companionNavController.navigate(
-                                CompanionRoutes.exerciseHistory(
-                                    exerciseKey = key,
-                                    exerciseName = name,
-                                    highlightWorkoutId = originWorkoutId
-                                )
+                contentKey = { it.stateKey },
+                label = "companion_workouts_stack"
+            ) { screen ->
+                saveableStateHolder.SaveableStateProvider(key = screen.stateKey) {
+                    when (screen) {
+                        CompanionScreen.Workouts -> {
+                            WorkoutsScreen(
+                                viewModel = companionWorkoutsViewModel,
+                                onWorkoutClick = { workoutId ->
+                                    companionStack.add(CompanionScreen.WorkoutDetail(workoutId))
+                                },
+                                onOpenSettings = onOpenSettings,
+                                contentWindowInsets = ScaffoldDefaults.contentWindowInsets
                             )
                         }
-                    )
-                }
-
-                composable(
-                    route = CompanionRoutes.EXERCISE_HISTORY,
-                    arguments = listOf(
-                        navArgument("exerciseKey") { type = NavType.StringType },
-                        navArgument("exerciseName") { type = NavType.StringType },
-                        navArgument("highlightWorkoutId") {
-                            type = NavType.LongType
-                            defaultValue = -1L
+                        is CompanionScreen.WorkoutDetail -> {
+                            val detailViewModel: WorkoutDetailViewModel = viewModel(
+                                key = screen.stateKey,
+                                factory = WorkoutDetailViewModel.Factory(application, screen.workoutId)
+                            )
+                            WorkoutDetailScreen(
+                                viewModel = detailViewModel,
+                                onNavigateBack = ::popCompanionStack,
+                                onExerciseClick = { key, name, originWorkoutId ->
+                                    companionStack.add(
+                                        CompanionScreen.ExerciseHistory(
+                                            exerciseKey = key,
+                                            exerciseName = name,
+                                            highlightWorkoutId = originWorkoutId
+                                        )
+                                    )
+                                }
+                            )
                         }
-                    )
-                ) { entry ->
-                    val exerciseKey = entry.arguments?.getString("exerciseKey").orEmpty()
-                    val exerciseName = entry.arguments?.getString("exerciseName").orEmpty()
-                    val rawHighlight = entry.arguments?.getLong("highlightWorkoutId") ?: -1L
-                    val highlightWorkoutId = rawHighlight.takeIf { it > 0L }
-                    val historyViewModel: ExerciseHistoryViewModel = viewModel(
-                        factory = ExerciseHistoryViewModel.Factory(
-                            application = application,
-                            exerciseKey = exerciseKey,
-                            initialExerciseName = exerciseName,
-                            highlightedWorkoutId = highlightWorkoutId
-                        )
-                    )
-                    ExerciseHistoryScreen(
-                        viewModel = historyViewModel,
-                        onNavigateBack = { companionNavController.popBackStack() }
-                    )
+                        is CompanionScreen.ExerciseHistory -> {
+                            val historyViewModel: ExerciseHistoryViewModel = viewModel(
+                                key = screen.stateKey,
+                                factory = ExerciseHistoryViewModel.Factory(
+                                    application = application,
+                                    exerciseKey = screen.exerciseKey,
+                                    initialExerciseName = screen.exerciseName,
+                                    highlightedWorkoutId = screen.highlightWorkoutId
+                                )
+                            )
+                            ExerciseHistoryScreen(
+                                viewModel = historyViewModel,
+                                onNavigateBack = ::popCompanionStack
+                            )
+                        }
+                    }
                 }
             }
         } else {
@@ -599,17 +599,16 @@ private fun StrengthPlanWithWorkoutsPager(
         }
     }
 
-    // Unified BackHandler composed after HorizontalPager so system Back always respects the visible page.
+    // Single deterministic BackHandler (no nested NavHost PredictiveBackHandler competing).
     BackHandler(enabled = isActiveDestination) {
         if (pagerState.currentPage == 0) {
-            val currentCompanionRoute = companionBackStackEntry?.destination?.route
             when {
-                currentCompanionRoute == CompanionRoutes.WORKOUTS &&
+                companionStack.lastOrNull() == CompanionScreen.Workouts &&
                     companionWorkoutsUiState.isRoutineFilterMode -> {
                     companionWorkoutsViewModel.closeRoutineFilterMode()
                 }
-                companionNavController.previousBackStackEntry != null -> {
-                    companionNavController.popBackStack()
+                companionStack.size > 1 -> {
+                    popCompanionStack()
                 }
                 else -> {
                     coroutineScope.launch {
@@ -621,6 +620,12 @@ private fun StrengthPlanWithWorkoutsPager(
             onNavigateBack()
         }
     }
+}
+
+private fun companionScreenDepth(screen: CompanionScreen): Int = when (screen) {
+    CompanionScreen.Workouts -> 0
+    is CompanionScreen.WorkoutDetail -> 1
+    is CompanionScreen.ExerciseHistory -> 2
 }
 
 private data class NavTabSpec(
