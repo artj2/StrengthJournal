@@ -7,10 +7,12 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.strengthjournal.app.data.local.dao.StrengthJournalDao
+import com.strengthjournal.app.data.local.dao.TrainingPlanDao
 import com.strengthjournal.app.data.local.entity.ExerciseMuscleOverrideEntity
 import com.strengthjournal.app.data.local.entity.ExerciseNoteEntity
 import com.strengthjournal.app.data.local.entity.ExerciseSetEntity
 import com.strengthjournal.app.data.local.entity.GarminActivityEntity
+import com.strengthjournal.app.data.local.entity.TrainingPlanWeekEntity
 import com.strengthjournal.app.data.local.entity.WorkoutEntity
 import com.strengthjournal.app.data.local.entity.WorkoutNoteEntity
 
@@ -21,13 +23,15 @@ import com.strengthjournal.app.data.local.entity.WorkoutNoteEntity
         WorkoutNoteEntity::class,
         ExerciseNoteEntity::class,
         ExerciseMuscleOverrideEntity::class,
-        GarminActivityEntity::class
+        GarminActivityEntity::class,
+        TrainingPlanWeekEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class StrengthJournalDatabase : RoomDatabase() {
     abstract fun strengthJournalDao(): StrengthJournalDao
+    abstract fun trainingPlanDao(): TrainingPlanDao
 
     companion object {
         internal val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -69,6 +73,27 @@ abstract class StrengthJournalDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `training_plan_weeks` (
+                        `weekKey` TEXT NOT NULL,
+                        `planName` TEXT NOT NULL,
+                        `weekTitle` TEXT NOT NULL,
+                        `phase` TEXT,
+                        `startDate` TEXT NOT NULL,
+                        `endDate` TEXT NOT NULL,
+                        `rawJson` TEXT NOT NULL,
+                        `completedWorkoutKeysCsv` TEXT NOT NULL,
+                        `importedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`weekKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: StrengthJournalDatabase? = null
 
@@ -79,7 +104,7 @@ abstract class StrengthJournalDatabase : RoomDatabase() {
                     StrengthJournalDatabase::class.java,
                     "strength_journal.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

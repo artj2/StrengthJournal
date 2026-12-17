@@ -6,6 +6,7 @@ import com.strengthjournal.app.data.local.PreferencesRepository
 import com.strengthjournal.app.data.local.StrengthJournalDatabase
 import com.strengthjournal.app.data.remote.GarminPersonalApiClient
 import com.strengthjournal.app.data.repository.StrengthJournalRepository
+import com.strengthjournal.app.data.repository.TrainingPlanRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,9 @@ class StrengthJournalApplication : Application() {
     lateinit var repository: StrengthJournalRepository
         private set
 
+    lateinit var trainingPlanRepository: TrainingPlanRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         database = StrengthJournalDatabase.getInstance(this)
@@ -36,6 +40,9 @@ class StrengthJournalApplication : Application() {
             dao = database.strengthJournalDao(),
             preferencesRepository = preferencesRepository,
             apiClient = apiClient
+        )
+        trainingPlanRepository = TrainingPlanRepository(
+            dao = database.trainingPlanDao()
         )
     }
 }
