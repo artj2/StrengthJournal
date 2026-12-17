@@ -7,10 +7,10 @@ An Android strength training journal and multi-sport training log built for Garm
 ## Features
 
 ### Training Log (`Log` Tab — Default Home)
-- **Weekly Activity Calendar:** Downwards-scrollable Monday–Sunday weekly rows (newest week at the top) with weekly total active duration and a today indicator.
+- **Weekly Activity Calendar:** Downwards-scrollable Monday–Sunday weekly rows (newest week at the top) with weekly total active duration, optional weekly distance total (`km`/`mi`, hidden when `0`), and a today indicator.
 - **Multi-Sport Support:** Displays strength sessions alongside running, hiking, walking, cycling, swimming, rowing, climbing, yoga, skiing, racquet sports, cardio, and any other Garmin activity types.
 - **Duration-Scaled Activity Icons:** Color-coded circles scaled by activity duration with crisp sport icons. Multi-activity days cluster tightly (up to 4 individually scaled circles with smaller sessions in front, plus a centered `+N` badge for 5+).
-- **Dynamic Activity Filter:** Multi-select filter dropdown built automatically from your synced activity types, updating weekly totals live.
+- **Dynamic Activity Filter & Weekly Distance Toggles:** Multi-select filter dropdown built automatically from your synced activity types, updating weekly duration and distance totals live, plus persisted **Running** (on by default), **Hiking**, and **Walking** toggles controlling which activities count toward each week's distance total.
 - **One-Tap Inspection:**
   - Single strength session opens **Workout Detail** directly.
   - Single non-strength session opens an **Activity Summary** sheet (duration, distance, average pace or speed, average/max heart rate, elevation gain, and calories).
