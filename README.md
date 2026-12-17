@@ -29,8 +29,14 @@ An Android strength training journal and multi-sport training log built for Garm
 - **Custom Local Muscle Overrides:** Tap **Muscle groups** on any exercise's history screen to customize its muscle groups locally (with **Reset to auto**), surviving syncs and re-syncs.
 - **Clean Exercise History:** Full newest-first timeline of every time you performed an exercise across all routines, with routine filtering, originating-workout highlighting, and persistent per-exercise notes.
 
+### Plan (`Plan` Tab)
+- **Clipboard JSON Weekly Plans:** Paste a weekly training plan JSON directly from your clipboard (completely separate from Garmin Connect data) with validation and replace confirmation if a date range already exists.
+- **Multi-Week Storage & Switcher:** Store multiple imported weeks locally, automatically selecting the week covering today's date, with a bottom-sheet week switcher and per-week deletion.
+- **Week Overview & Workout Checkboxes:** Displays the plan title, phase, focus, planned volume metrics, collapsible **Notes & HR Zones**, and 7 day cards highlighting **Today** with local completion checkboxes per workout.
+- **Detailed Session Views:** Tap any planned workout to open its dedicated detail screen synced with the **Done** toggle — supporting structured **Run** steps (including nested `Repeat` blocks), numbered **Strength** exercises (sets, reps, weight/load, rest, tempo, split, RIR, prescriptions, cues, and structured levels), **Foot** sessions (collapsible rest/progression guidance and level tables), and **Rest** days.
+
 ### Navigation & Settings
-- **Swipeable 3-Tab Layout:** Compact `60 dp` Material 3 bottom bar (**Workouts | Log | Exercises**) with finger-tracked swiping, smooth direct slides between **Workouts** and **Exercises** without flashing **Log**, and native Android slide transitions across detail and settings screens.
+- **Swipeable 4-Tab Layout:** Compact `60 dp` Material 3 bottom bar (**Workouts | Log | Exercises | Plan**, with **Log** as default home) featuring finger-tracked swiping, smooth direct slides between non-adjacent tabs without flashing intermediate screens, and native Android slide transitions across detail and settings screens.
 - **Garmin Personal API Key & Expiry Tracking:** Select your key's active duration (**30 days**, **90 days**, **180 days**, or **1 year**) when saving so the app displays remaining days and warns when your key is expiring within 7 days or has expired. Includes a **Test connection** check.
 - **Flexible Sync Range:** Choose how far back **Synchronise** looks using presets (**12 months**, **6 months**, **1 month**, **None**) or a custom date picker. Ongoing syncs only fetch brand-new activities.
 - **Independent Units:** Separate toggles for **Weight unit** (`kg` / `lbs`, default `kg`) and **Distance unit** (`km` / `mi`, default `km`).
@@ -78,7 +84,7 @@ The debug APK will be generated at `app/build/outputs/apk/debug/app-debug.apk`. 
 - **Language & UI:** Kotlin, Jetpack Compose, Material 3 (dynamic color on Android 14+), Navigation Compose, `HorizontalPager`
 - **Architecture:** Single-activity MVVM with `ViewModel` / `AndroidViewModel` and reactive `StateFlow` pipelines
 - **Local Storage:**
-  - **Room (with KSP)** for strength workouts, chronological `exercise_sets`, non-strength `garmin_activities`, local workout/exercise notes, and custom muscle-group overrides (with non-destructive schema migrations)
+  - **Room (with KSP)** for strength workouts, chronological `exercise_sets`, non-strength `garmin_activities`, local workout/exercise notes, custom muscle-group overrides, and separate locally imported `training_plan_weeks` (with non-destructive schema migrations)
   - **DataStore Preferences** for display units, sync range, and API key expiration metadata
   - **Android Keystore (AES-256-GCM)** for encrypting the stored Garmin Personal API Key locally
 - **Networking & Decoding:**
