@@ -91,7 +91,7 @@ import kotlin.math.roundToInt
 @Composable
 fun PlanScreen(
     viewModel: PlanViewModel,
-    onOpenWorkoutDetail: (weekKey: String, dayDate: String, workoutIndex: Int) -> Unit,
+    onOpenWorkoutDetail: (weekKey: String, dayDate: String, workoutIndex: Int, isStrength: Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -193,7 +193,8 @@ fun PlanScreen(
                                         onOpenWorkoutDetail(
                                             activeWeek.weekKey,
                                             day.date,
-                                            workout.indexInDay
+                                            workout.indexInDay,
+                                            workout.type.equals("strength", ignoreCase = true)
                                         )
                                     },
                                     onToggleCompleted = { workout ->

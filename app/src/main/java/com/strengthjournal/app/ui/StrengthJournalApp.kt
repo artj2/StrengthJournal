@@ -3,6 +3,8 @@ package com.strengthjournal.app.ui
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -35,19 +37,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -59,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -90,7 +97,7 @@ private object Routes {
     const val EXERCISE_HISTORY =
         "exercise_history?exerciseKey={exerciseKey}&exerciseName={exerciseName}&highlightWorkoutId={highlightWorkoutId}"
     const val PLAN_WORKOUT_DETAIL =
-        "plan_workout_detail?weekKey={weekKey}&dayDate={dayDate}&workoutIndex={workoutIndex}"
+        "plan_workout_detail?weekKey={weekKey}&dayDate={dayDate}&workoutIndex={workoutIndex}&isStrength={isStrength}"
     const val SETTINGS = "settings"
 
     fun workoutDetail(workoutId: Long) = "workout_detail/$workoutId"
@@ -109,11 +116,32 @@ private object Routes {
     fun planWorkoutDetail(
         weekKey: String,
         dayDate: String,
-        workoutIndex: Int
+        workoutIndex: Int,
+        isStrength: Boolean
     ): String {
         val encodedWeek = Uri.encode(weekKey)
         val encodedDate = Uri.encode(dayDate)
-        return "plan_workout_detail?weekKey=$encodedWeek&dayDate=$encodedDate&workoutIndex=$workoutIndex"
+        return "plan_workout_detail?weekKey=$encodedWeek&dayDate=$encodedDate&workoutIndex=$workoutIndex&isStrength=$isStrength"
+    }
+}
+
+private sealed interface CompanionScreen {
+    val stateKey: String
+
+    data object Workouts : CompanionScreen {
+        override val stateKey: String = "companion_workouts"
+    }
+
+    data class WorkoutDetail(val workoutId: Long) : CompanionScreen {
+        override val stateKey: String = "companion_detail_$workoutId"
+    }
+
+    data class ExerciseHistory(
+        val exerciseKey: String,
+        val exerciseName: String,
+        val highlightWorkoutId: Long?
+    ) : CompanionScreen {
+        override val stateKey: String = "companion_history_${exerciseKey}_${highlightWorkoutId ?: -1L}"
     }
 }
 
@@ -146,6 +174,9 @@ fun StrengthJournalApp(
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         enterTransition = {
             slideInHorizontally(
                 animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
@@ -329,12 +360,13 @@ fun StrengthJournalApp(
                             else -> {
                                 PlanScreen(
                                     viewModel = planViewModel,
-                                    onOpenWorkoutDetail = { weekKey, dayDate, workoutIndex ->
+                                    onOpenWorkoutDetail = { weekKey, dayDate, workoutIndex, isStrength ->
                                         navController.navigate(
                                             Routes.planWorkoutDetail(
                                                 weekKey = weekKey,
                                                 dayDate = dayDate,
-                                                workoutIndex = workoutIndex
+                                                workoutIndex = workoutIndex,
+                                                isStrength = isStrength
                                             )
                                         )
                                     },
@@ -408,12 +440,17 @@ fun StrengthJournalApp(
             arguments = listOf(
                 navArgument("weekKey") { type = NavType.StringType },
                 navArgument("dayDate") { type = NavType.StringType },
-                navArgument("workoutIndex") { type = NavType.IntType }
+                navArgument("workoutIndex") { type = NavType.IntType },
+                navArgument("isStrength") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                }
             )
         ) { backStackEntry ->
             val weekKey = backStackEntry.arguments?.getString("weekKey").orEmpty()
             val dayDate = backStackEntry.arguments?.getString("dayDate").orEmpty()
             val workoutIndex = backStackEntry.arguments?.getInt("workoutIndex") ?: 0
+            val isStrength = backStackEntry.arguments?.getBoolean("isStrength") ?: false
             val detailViewModel: PlanWorkoutDetailViewModel = viewModel(
                 factory = PlanWorkoutDetailViewModel.Factory(
                     application = application,
@@ -422,10 +459,20 @@ fun StrengthJournalApp(
                     workoutIndex = workoutIndex
                 )
             )
-            PlanWorkoutDetailScreen(
-                viewModel = detailViewModel,
-                onNavigateBack = { navController.popBackStack() }
-            )
+            if (isStrength) {
+                StrengthPlanWithWorkoutsPager(
+                    application = application,
+                    planDetailViewModel = detailViewModel,
+                    isActiveDestination = currentRoute == Routes.PLAN_WORKOUT_DETAIL,
+                    onNavigateBack = { navController.popBackStack() },
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                )
+            } else {
+                PlanWorkoutDetailScreen(
+                    viewModel = detailViewModel,
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(Routes.SETTINGS) {
@@ -436,6 +483,164 @@ fun StrengthJournalApp(
             )
         }
     }
+}
+
+@Composable
+private fun StrengthPlanWithWorkoutsPager(
+    application: Application,
+    planDetailViewModel: PlanWorkoutDetailViewModel,
+    isActiveDestination: Boolean,
+    onNavigateBack: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    // Page 0 (left): fresh companion Workouts -> Workout Detail -> Exercise History stack
+    // Page 1 (right, default): active Planned Strength workout
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 2 })
+    val coroutineScope = rememberCoroutineScope()
+    val companionWorkoutsViewModel: WorkoutsViewModel = viewModel()
+    val companionWorkoutsUiState by companionWorkoutsViewModel.uiState.collectAsStateWithLifecycle()
+    val companionStack = remember { mutableStateListOf<CompanionScreen>(CompanionScreen.Workouts) }
+    val saveableStateHolder = rememberSaveableStateHolder()
+
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != 0) {
+            companionWorkoutsViewModel.closeRoutineFilterMode()
+        }
+    }
+
+    fun popCompanionStack() {
+        if (companionStack.size > 1) {
+            companionStack.removeAt(companionStack.lastIndex)
+        }
+    }
+
+    HorizontalPager(
+        state = pagerState,
+        beyondViewportPageCount = 1,
+        modifier = Modifier.fillMaxSize()
+    ) { page ->
+        if (page == 0) {
+            val currentScreen = companionStack.last()
+            AnimatedContent(
+                targetState = currentScreen,
+                transitionSpec = {
+                    val forward = companionScreenDepth(targetState) >= companionScreenDepth(initialState)
+                    val enter = if (forward) {
+                        slideInHorizontally(
+                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> fullWidth }
+                        )
+                    } else {
+                        slideInHorizontally(
+                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> -(fullWidth / 5) }
+                        )
+                    }
+                    val exit = if (forward) {
+                        slideOutHorizontally(
+                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> -(fullWidth / 5) }
+                        )
+                    } else {
+                        slideOutHorizontally(
+                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> fullWidth }
+                        )
+                    }
+                    ContentTransform(
+                        targetContentEnter = enter,
+                        initialContentExit = exit,
+                        targetContentZIndex = companionScreenDepth(targetState).toFloat(),
+                        sizeTransform = null
+                    )
+                },
+                contentKey = { it.stateKey },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds(),
+                label = "companion_workouts_stack"
+            ) { screen ->
+                saveableStateHolder.SaveableStateProvider(key = screen.stateKey) {
+                    when (screen) {
+                        CompanionScreen.Workouts -> {
+                            WorkoutsScreen(
+                                viewModel = companionWorkoutsViewModel,
+                                onWorkoutClick = { workoutId ->
+                                    companionStack.add(CompanionScreen.WorkoutDetail(workoutId))
+                                },
+                                onOpenSettings = onOpenSettings,
+                                contentWindowInsets = ScaffoldDefaults.contentWindowInsets
+                            )
+                        }
+                        is CompanionScreen.WorkoutDetail -> {
+                            val detailViewModel: WorkoutDetailViewModel = viewModel(
+                                key = screen.stateKey,
+                                factory = WorkoutDetailViewModel.Factory(application, screen.workoutId)
+                            )
+                            WorkoutDetailScreen(
+                                viewModel = detailViewModel,
+                                onNavigateBack = ::popCompanionStack,
+                                onExerciseClick = { key, name, originWorkoutId ->
+                                    companionStack.add(
+                                        CompanionScreen.ExerciseHistory(
+                                            exerciseKey = key,
+                                            exerciseName = name,
+                                            highlightWorkoutId = originWorkoutId
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                        is CompanionScreen.ExerciseHistory -> {
+                            val historyViewModel: ExerciseHistoryViewModel = viewModel(
+                                key = screen.stateKey,
+                                factory = ExerciseHistoryViewModel.Factory(
+                                    application = application,
+                                    exerciseKey = screen.exerciseKey,
+                                    initialExerciseName = screen.exerciseName,
+                                    highlightedWorkoutId = screen.highlightWorkoutId
+                                )
+                            )
+                            ExerciseHistoryScreen(
+                                viewModel = historyViewModel,
+                                onNavigateBack = ::popCompanionStack
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            PlanWorkoutDetailScreen(
+                viewModel = planDetailViewModel,
+                onNavigateBack = onNavigateBack
+            )
+        }
+    }
+
+    // Only intercept Back on Page 0 (companion Workouts stack); on Page 1 let NavHost's
+    // native PredictiveBackHandler pop straight back to the Plan tab in a single swipe.
+    BackHandler(enabled = isActiveDestination && pagerState.currentPage == 0) {
+        when {
+            companionStack.lastOrNull() == CompanionScreen.Workouts &&
+                companionWorkoutsUiState.isRoutineFilterMode -> {
+                companionWorkoutsViewModel.closeRoutineFilterMode()
+            }
+            companionStack.size > 1 -> {
+                popCompanionStack()
+            }
+            else -> {
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(1)
+                }
+            }
+        }
+    }
+}
+
+private fun companionScreenDepth(screen: CompanionScreen): Int = when (screen) {
+    CompanionScreen.Workouts -> 0
+    is CompanionScreen.WorkoutDetail -> 1
+    is CompanionScreen.ExerciseHistory -> 2
 }
 
 private data class NavTabSpec(
