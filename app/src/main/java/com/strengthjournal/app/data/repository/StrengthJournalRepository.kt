@@ -558,6 +558,18 @@ class StrengthJournalRepository(
         preferencesRepository.setDistanceUnit(unit)
     }
 
+    suspend fun setIncludeRunningInWeeklyDistance(include: Boolean) {
+        preferencesRepository.setIncludeRunningInWeeklyDistance(include)
+    }
+
+    suspend fun setIncludeHikingInWeeklyDistance(include: Boolean) {
+        preferencesRepository.setIncludeHikingInWeeklyDistance(include)
+    }
+
+    suspend fun setIncludeWalkingInWeeklyDistance(include: Boolean) {
+        preferencesRepository.setIncludeWalkingInWeeklyDistance(include)
+    }
+
     suspend fun setSyncRangePreset(preset: SyncRangePreset) {
         preferencesRepository.setSyncRangePreset(preset)
     }

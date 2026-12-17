@@ -3,6 +3,7 @@ package com.strengthjournal.app.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -55,6 +56,9 @@ class PreferencesRepository(
         val API_KEY_EXPIRES_AT_MS = longPreferencesKey("api_key_expires_at_ms")
         val WEIGHT_UNIT = stringPreferencesKey("weight_unit")
         val DISTANCE_UNIT = stringPreferencesKey("distance_unit")
+        val WEEKLY_DISTANCE_INCLUDE_RUNNING = booleanPreferencesKey("weekly_distance_include_running")
+        val WEEKLY_DISTANCE_INCLUDE_HIKING = booleanPreferencesKey("weekly_distance_include_hiking")
+        val WEEKLY_DISTANCE_INCLUDE_WALKING = booleanPreferencesKey("weekly_distance_include_walking")
         val SYNC_RANGE_PRESET = stringPreferencesKey("sync_range_preset")
         val SYNC_START_EPOCH_MS = longPreferencesKey("sync_start_epoch_ms")
         val EARLIEST_SYNCED_RANGE_START_MS = longPreferencesKey("earliest_synced_range_start_ms")
@@ -91,6 +95,9 @@ class PreferencesRepository(
             apiKeyExpiresAtEpochMs = if (hasStoredKey) settings[Keys.API_KEY_EXPIRES_AT_MS] else null,
             weightUnit = unit,
             distanceUnit = distanceUnit,
+            includeRunningInWeeklyDistance = settings[Keys.WEEKLY_DISTANCE_INCLUDE_RUNNING] ?: true,
+            includeHikingInWeeklyDistance = settings[Keys.WEEKLY_DISTANCE_INCLUDE_HIKING] ?: false,
+            includeWalkingInWeeklyDistance = settings[Keys.WEEKLY_DISTANCE_INCLUDE_WALKING] ?: false,
             syncRangePreset = preset,
             syncStartEpochMs = syncStartMs,
             lastSyncedEpochMs = settings[Keys.LAST_SYNCED_EPOCH_MS]
@@ -174,6 +181,24 @@ class PreferencesRepository(
     suspend fun setDistanceUnit(unit: DistanceUnit) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.DISTANCE_UNIT] = unit.name
+        }
+    }
+
+    suspend fun setIncludeRunningInWeeklyDistance(include: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.WEEKLY_DISTANCE_INCLUDE_RUNNING] = include
+        }
+    }
+
+    suspend fun setIncludeHikingInWeeklyDistance(include: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.WEEKLY_DISTANCE_INCLUDE_HIKING] = include
+        }
+    }
+
+    suspend fun setIncludeWalkingInWeeklyDistance(include: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.WEEKLY_DISTANCE_INCLUDE_WALKING] = include
         }
     }
 

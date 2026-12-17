@@ -79,6 +79,9 @@ data class UserPreferences(
     val apiKeyExpiresAtEpochMs: Long?,
     val weightUnit: WeightUnit,
     val distanceUnit: DistanceUnit = DistanceUnit.KM,
+    val includeRunningInWeeklyDistance: Boolean = true,
+    val includeHikingInWeeklyDistance: Boolean = false,
+    val includeWalkingInWeeklyDistance: Boolean = false,
     val syncRangePreset: SyncRangePreset,
     val syncStartEpochMs: Long,
     val lastSyncedEpochMs: Long?

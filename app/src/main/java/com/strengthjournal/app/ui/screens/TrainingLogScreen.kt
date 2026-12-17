@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
@@ -41,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -278,7 +280,13 @@ fun TrainingLogScreen(
                     ActivityTypeFilterDropdown(
                         options = uiState.availableActivityTypes,
                         selectedTypes = uiState.selectedActivityTypes,
+                        includeRunningDistance = uiState.includeRunningInWeeklyDistance,
+                        includeHikingDistance = uiState.includeHikingInWeeklyDistance,
+                        includeWalkingDistance = uiState.includeWalkingInWeeklyDistance,
                         onToggleType = viewModel::toggleActivityType,
+                        onToggleRunningDistance = viewModel::setIncludeRunningInWeeklyDistance,
+                        onToggleHikingDistance = viewModel::setIncludeHikingInWeeklyDistance,
+                        onToggleWalkingDistance = viewModel::setIncludeWalkingInWeeklyDistance,
                         onClear = viewModel::clearActivityTypeFilter,
                         onDone = viewModel::closeFilter,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -350,6 +358,7 @@ fun TrainingLogScreen(
                                     TrainingLogWeekRow(
                                         week = week,
                                         currentYear = currentYear,
+                                        distanceUnit = uiState.distanceUnit,
                                         onDayClick = { day ->
                                             when (day.activities.size) {
                                                 0 -> Unit
@@ -427,7 +436,13 @@ fun TrainingLogScreen(
 private fun ActivityTypeFilterDropdown(
     options: List<ActivityTypeFilterOption>,
     selectedTypes: Set<String>,
+    includeRunningDistance: Boolean,
+    includeHikingDistance: Boolean,
+    includeWalkingDistance: Boolean,
     onToggleType: (String) -> Unit,
+    onToggleRunningDistance: (Boolean) -> Unit,
+    onToggleHikingDistance: (Boolean) -> Unit,
+    onToggleWalkingDistance: (Boolean) -> Unit,
     onClear: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier
@@ -449,7 +464,7 @@ private fun ActivityTypeFilterDropdown(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 260.dp)
+                    .heightIn(max = 220.dp)
             ) {
                 items(options, key = { it.canonicalTypeKey }) { option ->
                     val style = ActivityTypeVisuals.resolve(
@@ -505,6 +520,42 @@ private fun ActivityTypeFilterDropdown(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+            Text(
+                text = stringResource(R.string.weekly_distance_total_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                WeeklyDistanceToggleChip(
+                    label = stringResource(R.string.activity_type_running),
+                    selected = includeRunningDistance,
+                    onClick = { onToggleRunningDistance(!includeRunningDistance) }
+                )
+                WeeklyDistanceToggleChip(
+                    label = stringResource(R.string.activity_type_hiking),
+                    selected = includeHikingDistance,
+                    onClick = { onToggleHikingDistance(!includeHikingDistance) }
+                )
+                WeeklyDistanceToggleChip(
+                    label = stringResource(R.string.activity_type_walking),
+                    selected = includeWalkingDistance,
+                    onClick = { onToggleWalkingDistance(!includeWalkingDistance) }
+                )
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -525,6 +576,36 @@ private fun ActivityTypeFilterDropdown(
             }
         }
     }
+}
+
+@Composable
+private fun WeeklyDistanceToggleChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        } else {
+            null
+        }
+    )
 }
 
 @Composable
@@ -559,11 +640,18 @@ private fun WeekdayHeaderRow(modifier: Modifier = Modifier) {
 private fun TrainingLogWeekRow(
     week: TrainingLogWeek,
     currentYear: Int,
+    distanceUnit: DistanceUnit,
     onDayClick: (TrainingLogDay) -> Unit
 ) {
     val context = LocalContext.current
     val rangeLabel = Formatters.formatWeekRange(week.weekStartMonday, week.weekEndSunday, currentYear)
     val durationLabel = Formatters.formatWeeklyDuration(context, week.totalDurationSeconds)
+    val distanceLabel = Formatters.formatWeeklyDistance(context, week.totalDistanceMeters, distanceUnit)
+    val summaryLabel = if (distanceLabel != null) {
+        stringResource(R.string.weekly_distance_duration_format, distanceLabel, durationLabel)
+    } else {
+        durationLabel
+    }
 
     Column(
         modifier = Modifier
@@ -581,12 +669,17 @@ private fun TrainingLogWeekRow(
                 text = rangeLabel,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = durationLabel,
+                text = summaryLabel,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
             )
         }
 

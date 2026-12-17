@@ -39,7 +39,10 @@ data class TrainingLogUiState(
     val isSyncing: Boolean = false,
     val hasApiKey: Boolean = false,
     val apiKeyExpiryState: ApiKeyExpiryState = ApiKeyExpiryState.NotConfigured,
-    val distanceUnit: DistanceUnit = DistanceUnit.KM
+    val distanceUnit: DistanceUnit = DistanceUnit.KM,
+    val includeRunningInWeeklyDistance: Boolean = true,
+    val includeHikingInWeeklyDistance: Boolean = false,
+    val includeWalkingInWeeklyDistance: Boolean = false
 )
 
 class TrainingLogViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,7 +85,13 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
             allActivities.filter { it.canonicalTypeKey in effectiveSelected }
         }
 
-        val weeks = buildWeeks(filtered)
+        val distanceTypes = buildSet {
+            if (prefs.includeRunningInWeeklyDistance) add(ActivityTypeVisuals.TYPE_RUNNING)
+            if (prefs.includeHikingInWeeklyDistance) add(ActivityTypeVisuals.TYPE_HIKING)
+            if (prefs.includeWalkingInWeeklyDistance) add(ActivityTypeVisuals.TYPE_WALKING)
+        }
+
+        val weeks = buildWeeks(filtered, distanceTypes)
 
         TrainingLogUiState(
             isLoading = false,
@@ -95,7 +104,10 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
             isSyncing = syncing,
             hasApiKey = prefs.hasApiKey,
             apiKeyExpiryState = prefs.expiryState,
-            distanceUnit = prefs.distanceUnit
+            distanceUnit = prefs.distanceUnit,
+            includeRunningInWeeklyDistance = prefs.includeRunningInWeeklyDistance,
+            includeHikingInWeeklyDistance = prefs.includeHikingInWeeklyDistance,
+            includeWalkingInWeeklyDistance = prefs.includeWalkingInWeeklyDistance
         )
     }
         .flowOn(Dispatchers.Default)
@@ -126,6 +138,24 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
         selectedActivityTypes.value = emptySet()
     }
 
+    fun setIncludeRunningInWeeklyDistance(include: Boolean) {
+        viewModelScope.launch {
+            repository.setIncludeRunningInWeeklyDistance(include)
+        }
+    }
+
+    fun setIncludeHikingInWeeklyDistance(include: Boolean) {
+        viewModelScope.launch {
+            repository.setIncludeHikingInWeeklyDistance(include)
+        }
+    }
+
+    fun setIncludeWalkingInWeeklyDistance(include: Boolean) {
+        viewModelScope.launch {
+            repository.setIncludeWalkingInWeeklyDistance(include)
+        }
+    }
+
     fun synchronise() {
         if (repository.isSyncing.value) return
         viewModelScope.launch {
@@ -135,7 +165,10 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private fun buildWeeks(activities: List<TrainingLogActivity>): List<TrainingLogWeek> {
+    private fun buildWeeks(
+        activities: List<TrainingLogActivity>,
+        weeklyDistanceTypes: Set<String>
+    ): List<TrainingLogWeek> {
         if (activities.isEmpty()) return emptyList()
 
         val today = LocalDate.now(ZoneId.systemDefault())
@@ -163,11 +196,21 @@ class TrainingLogViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
             val totalSeconds = days.sumOf { d -> d.activities.sumOf { it.durationSeconds } }
+            val totalDistanceMeters = if (weeklyDistanceTypes.isEmpty()) {
+                0.0
+            } else {
+                days.sumOf { d ->
+                    d.activities
+                        .filter { it.canonicalTypeKey in weeklyDistanceTypes }
+                        .sumOf { it.distanceMeters?.takeIf { meters -> meters > 0.0 } ?: 0.0 }
+                }
+            }
             weeks.add(
                 TrainingLogWeek(
                     weekStartMonday = weekMonday,
                     weekEndSunday = weekMonday.plusDays(6),
                     totalDurationSeconds = totalSeconds,
+                    totalDistanceMeters = totalDistanceMeters,
                     days = days
                 )
             )
