@@ -238,6 +238,8 @@
     <string name="weekday_sat">S</string>
     <string name="weekday_sun">S</string>
     <string name="weekly_duration_format">%1$dh %2$dm</string>
+    <string name="weekly_distance_duration_format">%1$s · %2$s</string>
+    <string name="weekly_distance_total_title">Weekly distance total</string>
     <string name="activity_duration_hms_format">%1$dh %2$02dm %3$02ds</string>
     <string name="activity_duration_ms_format">%1$dm %2$02ds</string>
     <string name="activity_filter_title">Filter activity types</string>

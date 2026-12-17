@@ -84,6 +84,25 @@ object Formatters {
         return context.getString(R.string.weekly_duration_format, hours, mins)
     }
 
+    fun formatWeeklyDistance(
+        context: Context,
+        totalDistanceMeters: Double,
+        unit: DistanceUnit
+    ): String? {
+        if (totalDistanceMeters <= 0.0) return null
+        val value = when (unit) {
+            DistanceUnit.KM -> totalDistanceMeters / METERS_PER_KM
+            DistanceUnit.MI -> totalDistanceMeters / METERS_PER_MILE
+        }
+        val tenths = (value * 10.0).roundToInt()
+        if (tenths <= 0) return null
+        val formatted = String.format(Locale.getDefault(), "%.1f", tenths / 10.0)
+        return when (unit) {
+            DistanceUnit.KM -> context.getString(R.string.distance_km_format, formatted)
+            DistanceUnit.MI -> context.getString(R.string.distance_mi_format, formatted)
+        }
+    }
+
     fun formatActivityDuration(context: Context, durationSeconds: Double): String {
         val totalSec = durationSeconds.roundToInt().coerceAtLeast(0)
         val hours = totalSec / 3600

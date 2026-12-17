@@ -30,6 +30,7 @@ data class TrainingLogWeek(
     val weekStartMonday: LocalDate,
     val weekEndSunday: LocalDate,
     val totalDurationSeconds: Double,
+    val totalDistanceMeters: Double = 0.0,
     val days: List<TrainingLogDay>
 )
 
