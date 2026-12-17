@@ -27,6 +27,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.History
@@ -68,12 +69,16 @@ import androidx.navigation.navArgument
 import com.strengthjournal.app.R
 import com.strengthjournal.app.ui.screens.ExerciseHistoryScreen
 import com.strengthjournal.app.ui.screens.ExercisesScreen
+import com.strengthjournal.app.ui.screens.PlanScreen
+import com.strengthjournal.app.ui.screens.PlanWorkoutDetailScreen
 import com.strengthjournal.app.ui.screens.SettingsScreen
 import com.strengthjournal.app.ui.screens.TrainingLogScreen
 import com.strengthjournal.app.ui.screens.WorkoutDetailScreen
 import com.strengthjournal.app.ui.screens.WorkoutsScreen
 import com.strengthjournal.app.ui.viewmodel.ExerciseHistoryViewModel
 import com.strengthjournal.app.ui.viewmodel.ExercisesViewModel
+import com.strengthjournal.app.ui.viewmodel.PlanViewModel
+import com.strengthjournal.app.ui.viewmodel.PlanWorkoutDetailViewModel
 import com.strengthjournal.app.ui.viewmodel.SettingsViewModel
 import com.strengthjournal.app.ui.viewmodel.TrainingLogViewModel
 import com.strengthjournal.app.ui.viewmodel.WorkoutDetailViewModel
@@ -84,6 +89,8 @@ private object Routes {
     const val WORKOUT_DETAIL = "workout_detail/{workoutId}"
     const val EXERCISE_HISTORY =
         "exercise_history?exerciseKey={exerciseKey}&exerciseName={exerciseName}&highlightWorkoutId={highlightWorkoutId}"
+    const val PLAN_WORKOUT_DETAIL =
+        "plan_workout_detail?weekKey={weekKey}&dayDate={dayDate}&workoutIndex={workoutIndex}"
     const val SETTINGS = "settings"
 
     fun workoutDetail(workoutId: Long) = "workout_detail/$workoutId"
@@ -98,12 +105,23 @@ private object Routes {
         val highlight = highlightWorkoutId ?: -1L
         return "exercise_history?exerciseKey=$encodedKey&exerciseName=$encodedName&highlightWorkoutId=$highlight"
     }
+
+    fun planWorkoutDetail(
+        weekKey: String,
+        dayDate: String,
+        workoutIndex: Int
+    ): String {
+        val encodedWeek = Uri.encode(weekKey)
+        val encodedDate = Uri.encode(dayDate)
+        return "plan_workout_detail?weekKey=$encodedWeek&dayDate=$encodedDate&workoutIndex=$workoutIndex"
+    }
 }
 
 private const val NAV_TRANSITION_DURATION_MS = 260
 private const val TAB_WORKOUTS = 0
 private const val TAB_LOG = 1
 private const val TAB_EXERCISES = 2
+private const val TAB_PLAN = 3
 
 private data class DirectTabJump(
     val fromPage: Int,
@@ -156,12 +174,13 @@ fun StrengthJournalApp(
         composable(Routes.HOME) {
             val pagerState = rememberPagerState(
                 initialPage = TAB_LOG,
-                pageCount = { 3 }
+                pageCount = { 4 }
             )
             val coroutineScope = rememberCoroutineScope()
             val workoutsViewModel: WorkoutsViewModel = viewModel()
             val trainingLogViewModel: TrainingLogViewModel = viewModel()
             val exercisesViewModel: ExercisesViewModel = viewModel()
+            val planViewModel: PlanViewModel = viewModel()
 
             var directJump by remember { mutableStateOf<DirectTabJump?>(null) }
             val jumpProgress = remember { Animatable(0f) }
@@ -232,7 +251,7 @@ fun StrengthJournalApp(
             ) { innerPadding ->
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 2,
+                    beyondViewportPageCount = 3,
                     userScrollEnabled = directJump == null,
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
@@ -243,15 +262,16 @@ fun StrengthJournalApp(
                             if (jump != null) {
                                 val p = jumpProgress.value
                                 val forward = jump.toPage > jump.fromPage
+                                val delta = abs(jump.toPage - jump.fromPage).toFloat()
                                 when (page) {
                                     jump.fromPage -> {
                                         translationX = if (forward) -p * size.width else p * size.width
                                     }
                                     jump.toPage -> {
                                         translationX = if (forward) {
-                                            -(1f + p) * size.width
+                                            -(delta - 1f + p) * size.width
                                         } else {
-                                            (1f + p) * size.width
+                                            (delta - 1f + p) * size.width
                                         }
                                     }
                                     else -> {
@@ -288,7 +308,7 @@ fun StrengthJournalApp(
                                     modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
                                 )
                             }
-                            else -> {
+                            TAB_EXERCISES -> {
                                 ExercisesScreen(
                                     viewModel = exercisesViewModel,
                                     onExerciseClick = { key, name ->
@@ -297,6 +317,24 @@ fun StrengthJournalApp(
                                                 exerciseKey = key,
                                                 exerciseName = name,
                                                 highlightWorkoutId = null
+                                            )
+                                        )
+                                    },
+                                    onOpenSettings = {
+                                        navController.navigate(Routes.SETTINGS)
+                                    },
+                                    modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                                )
+                            }
+                            else -> {
+                                PlanScreen(
+                                    viewModel = planViewModel,
+                                    onOpenWorkoutDetail = { weekKey, dayDate, workoutIndex ->
+                                        navController.navigate(
+                                            Routes.planWorkoutDetail(
+                                                weekKey = weekKey,
+                                                dayDate = dayDate,
+                                                workoutIndex = workoutIndex
                                             )
                                         )
                                     },
@@ -365,6 +403,31 @@ fun StrengthJournalApp(
             )
         }
 
+        composable(
+            route = Routes.PLAN_WORKOUT_DETAIL,
+            arguments = listOf(
+                navArgument("weekKey") { type = NavType.StringType },
+                navArgument("dayDate") { type = NavType.StringType },
+                navArgument("workoutIndex") { type = NavType.IntType }
+            )
+        ) { backStackEntry ->
+            val weekKey = backStackEntry.arguments?.getString("weekKey").orEmpty()
+            val dayDate = backStackEntry.arguments?.getString("dayDate").orEmpty()
+            val workoutIndex = backStackEntry.arguments?.getInt("workoutIndex") ?: 0
+            val detailViewModel: PlanWorkoutDetailViewModel = viewModel(
+                factory = PlanWorkoutDetailViewModel.Factory(
+                    application = application,
+                    weekKey = weekKey,
+                    dayDate = dayDate,
+                    workoutIndex = workoutIndex
+                )
+            )
+            PlanWorkoutDetailScreen(
+                viewModel = detailViewModel,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
         composable(Routes.SETTINGS) {
             val settingsViewModel: SettingsViewModel = viewModel()
             SettingsScreen(
@@ -389,7 +452,8 @@ private fun CompactNavigationBar(
     val tabs = listOf(
         NavTabSpec(TAB_WORKOUTS, R.string.nav_workouts, Icons.Default.History),
         NavTabSpec(TAB_LOG, R.string.nav_log, Icons.Default.CalendarMonth),
-        NavTabSpec(TAB_EXERCISES, R.string.nav_exercises, Icons.Default.FitnessCenter)
+        NavTabSpec(TAB_EXERCISES, R.string.nav_exercises, Icons.Default.FitnessCenter),
+        NavTabSpec(TAB_PLAN, R.string.nav_plan, Icons.AutoMirrored.Filled.EventNote)
     )
 
     Surface(

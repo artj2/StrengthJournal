@@ -113,8 +113,58 @@ class RoomMigrationTest {
     }
 
     @Test
-    fun migrate1To3_opensCleanlyWithRoomDatabaseBuilder() {
-        val dbName = "migration_test_1_3.db"
+    fun migrate3To4_preservesActivitiesAndCreatesTrainingPlanWeeksTable() {
+        val dbName = "migration_test_3_4.db"
+        helper.createDatabase(dbName, 3).apply {
+            execSQL(
+                """
+                INSERT INTO garmin_activities (
+                    garminActivityId, activityName, activityTypeKey, startTimeEpochMs,
+                    durationSeconds, distanceMeters, averageSpeedMps, averageHr, maxHr,
+                    elevationGainMeters, calories, syncedAtEpochMs
+                ) VALUES (
+                    4004, 'Trail Run', 'running', 1735776000000,
+                    2400.0, 6000.0, 2.5, 148, 168, 80.0, 420, 1735779600000
+                )
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            4,
+            true,
+            StrengthJournalDatabase.MIGRATION_3_4
+        )
+
+        migrated.query("SELECT activityName FROM garmin_activities WHERE garminActivityId = 4004").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Trail Run", cursor.getString(0))
+        }
+
+        migrated.execSQL(
+            """
+            INSERT INTO training_plan_weeks (
+                weekKey, planName, weekTitle, phase, startDate, endDate,
+                rawJson, completedWorkoutKeysCsv, importedAtEpochMs
+            ) VALUES (
+                '2026-12-14_2026-12-20', 'Backyard Ultra', 'Rebuild 2', 'Rebuild',
+                '2026-12-14', '2026-12-20', '{}', '2026-12-14#0', 1735866000000
+            )
+            """.trimIndent()
+        )
+        migrated.query("SELECT weekTitle, completedWorkoutKeysCsv FROM training_plan_weeks WHERE weekKey = '2026-12-14_2026-12-20'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Rebuild 2", cursor.getString(0))
+            assertEquals("2026-12-14#0", cursor.getString(1))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrate1To4_opensCleanlyWithRoomDatabaseBuilder() {
+        val dbName = "migration_test_1_4.db"
         helper.createDatabase(dbName, 1).apply {
             execSQL(
                 """
@@ -132,7 +182,8 @@ class RoomMigrationTest {
         )
             .addMigrations(
                 StrengthJournalDatabase.MIGRATION_1_2,
-                StrengthJournalDatabase.MIGRATION_2_3
+                StrengthJournalDatabase.MIGRATION_2_3,
+                StrengthJournalDatabase.MIGRATION_3_4
             )
             .allowMainThreadQueries()
             .build()

@@ -5,6 +5,7 @@
     <string name="nav_workouts">Workouts</string>
     <string name="nav_log">Log</string>
     <string name="nav_exercises">Exercises</string>
+    <string name="nav_plan">Plan</string>
     <string name="cd_settings">Settings</string>
     <string name="cd_navigate_back">Navigate back</string>
     <string name="cd_more_options">More options</string>
@@ -24,6 +25,11 @@
     <string name="cd_warning">Warning</string>
     <string name="cd_open_history">Open exercise history</string>
     <string name="cd_toggle_key_visibility">Toggle API key visibility</string>
+    <string name="cd_paste_plan">Paste plan from clipboard</string>
+    <string name="cd_switch_plan_week">Switch training plan week</string>
+    <string name="cd_delete_plan_week">Delete training plan week</string>
+    <string name="cd_toggle_plan_notes">Toggle notes and heart rate zones</string>
+    <string name="cd_toggle_plan_guidance">Toggle rest and progression guidance</string>
 
     <!-- Workouts Screen -->
     <string name="action_synchronise">Synchronise</string>
@@ -306,6 +312,64 @@
     <string name="cloud_backup_settings_unavailable">Open Android Settings → System → Backup to manage Google backups.</string>
     <string name="storage_size_kb_format">%1$d KB</string>
     <string name="storage_size_mb_format">%1$s MB</string>
+
+    <!-- Plan Tab -->
+    <string name="plan_title">Plan</string>
+    <string name="empty_plan_title">No weekly plan imported yet</string>
+    <string name="empty_plan_body">Copy your weekly training plan JSON to the clipboard, then tap Paste below to load it here.</string>
+    <string name="action_paste_plan">Paste from clipboard</string>
+    <string name="action_replace">Replace</string>
+    <string name="action_delete">Delete</string>
+    <string name="plan_imported_snackbar">Imported \"%1$s\"</string>
+    <string name="plan_replaced_snackbar">Replaced \"%1$s\"</string>
+    <string name="plan_deleted_snackbar">Deleted \"%1$s\"</string>
+    <string name="plan_import_error_empty_clipboard">Clipboard is empty. Copy a weekly plan JSON first.</string>
+    <string name="plan_import_error_invalid_json">Clipboard does not contain valid training plan JSON.</string>
+    <string name="plan_import_error_missing_week">Plan JSON is missing the \"week\" section or dates.</string>
+    <string name="plan_import_error_no_days">Plan JSON must contain at least one day in \"days\".</string>
+    <string name="plan_week_progress_subtitle">%1$s · %2$d/%3$d done</string>
+    <plurals name="plan_saved_weeks_badge">
+        <item quantity="one">%1$d week</item>
+        <item quantity="other">%1$d weeks</item>
+    </plurals>
+    <string name="plan_weeks_sheet_title">Saved Plan Weeks</string>
+    <string name="plan_delete_dialog_title">Delete \"%1$s\"?</string>
+    <string name="plan_delete_dialog_body">This removes the imported plan for %1$s and its completion checkmarks from this device.</string>
+    <string name="plan_replace_dialog_title">Replace existing week?</string>
+    <string name="plan_replace_dialog_body">A plan named \"%1$s\" (%2$s) is already saved. Replacing it will reset completion checkmarks for this week.</string>
+    <string name="plan_metric_running_format">%1$s %2$s run</string>
+    <string name="plan_metric_longest_run_format">%1$s %2$s long</string>
+    <string name="plan_metric_hike_hours_format">%1$sh hike</string>
+    <string name="plan_notes_and_hr_header">Notes &amp; HR zones</string>
+    <string name="plan_notes_and_hr_header_with_max">Notes &amp; HR zones (max %1$d %2$s)</string>
+    <string name="plan_hr_zones_title">Heart Rate Zones</string>
+    <string name="plan_notes_title">Notes</string>
+    <string name="plan_today_badge">Today</string>
+    <string name="plan_day_no_workouts">No sessions scheduled</string>
+    <string name="plan_type_run">Run</string>
+    <string name="plan_type_strength">Strength</string>
+    <string name="plan_type_foot">Foot</string>
+    <string name="plan_type_rest">Rest</string>
+    <string name="plan_type_hike">Hike</string>
+    <string name="plan_duration_hours_format">%1$sh</string>
+    <string name="plan_duration_minutes_format">%1$s min</string>
+    <string name="plan_repeat_duration_summary">%1$d×%2$ds</string>
+    <string name="plan_repeat_count_summary">%1$d× repeat</string>
+    <string name="plan_session_badge_format">Session %1$s</string>
+    <string name="plan_workout_not_found">Planned workout not found</string>
+    <string name="plan_guidance_card_title">Rest &amp; Progression Guidance</string>
+    <string name="plan_guidance_card_collapsed_hint">Tap to view rest and weekly progression rules</string>
+    <string name="plan_steps_section_title">Workout steps</string>
+    <string name="plan_exercises_section_title">Exercises</string>
+    <string name="plan_step_repeat_header">%1$d. Repeat %2$d×</string>
+    <string name="plan_rest_seconds_badge">Rest %1$ds</string>
+    <string name="plan_reps_badge_format">%1$s reps</string>
+    <string name="plan_field_load">Load</string>
+    <string name="plan_field_split">Split</string>
+    <string name="plan_field_tempo">Tempo</string>
+    <string name="plan_field_rir">RIR</string>
+    <string name="plan_field_dose">Dose</string>
+    <string name="plan_field_cue_format">Cue: %1$s</string>
 
     <!-- Hidden Workouts Settings -->
     <string name="settings_hidden_workouts_section">Hidden Workouts</string>
