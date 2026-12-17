@@ -4,12 +4,12 @@ import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -173,6 +174,9 @@ fun StrengthJournalApp(
     NavHost(
         navController = navController,
         startDestination = Routes.HOME,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         enterTransition = {
             slideInHorizontally(
                 animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
@@ -521,25 +525,39 @@ private fun StrengthPlanWithWorkoutsPager(
                 targetState = currentScreen,
                 transitionSpec = {
                     val forward = companionScreenDepth(targetState) >= companionScreenDepth(initialState)
-                    if (forward) {
+                    val enter = if (forward) {
                         slideInHorizontally(
                             animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
                             initialOffsetX = { fullWidth -> fullWidth }
-                        ) togetherWith slideOutHorizontally(
-                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
-                            targetOffsetX = { fullWidth -> -(fullWidth / 5) }
                         )
                     } else {
                         slideInHorizontally(
                             animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
                             initialOffsetX = { fullWidth -> -(fullWidth / 5) }
-                        ) togetherWith slideOutHorizontally(
+                        )
+                    }
+                    val exit = if (forward) {
+                        slideOutHorizontally(
+                            animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> -(fullWidth / 5) }
+                        )
+                    } else {
+                        slideOutHorizontally(
                             animationSpec = tween(NAV_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
                             targetOffsetX = { fullWidth -> fullWidth }
                         )
                     }
+                    ContentTransform(
+                        targetContentEnter = enter,
+                        initialContentExit = exit,
+                        targetContentZIndex = companionScreenDepth(targetState).toFloat(),
+                        sizeTransform = null
+                    )
                 },
                 contentKey = { it.stateKey },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds(),
                 label = "companion_workouts_stack"
             ) { screen ->
                 saveableStateHolder.SaveableStateProvider(key = screen.stateKey) {
@@ -599,25 +617,22 @@ private fun StrengthPlanWithWorkoutsPager(
         }
     }
 
-    // Single deterministic BackHandler (no nested NavHost PredictiveBackHandler competing).
-    BackHandler(enabled = isActiveDestination) {
-        if (pagerState.currentPage == 0) {
-            when {
-                companionStack.lastOrNull() == CompanionScreen.Workouts &&
-                    companionWorkoutsUiState.isRoutineFilterMode -> {
-                    companionWorkoutsViewModel.closeRoutineFilterMode()
-                }
-                companionStack.size > 1 -> {
-                    popCompanionStack()
-                }
-                else -> {
-                    coroutineScope.launch {
-                        pagerState.animateScrollToPage(1)
-                    }
+    // Only intercept Back on Page 0 (companion Workouts stack); on Page 1 let NavHost's
+    // native PredictiveBackHandler pop straight back to the Plan tab in a single swipe.
+    BackHandler(enabled = isActiveDestination && pagerState.currentPage == 0) {
+        when {
+            companionStack.lastOrNull() == CompanionScreen.Workouts &&
+                companionWorkoutsUiState.isRoutineFilterMode -> {
+                companionWorkoutsViewModel.closeRoutineFilterMode()
+            }
+            companionStack.size > 1 -> {
+                popCompanionStack()
+            }
+            else -> {
+                coroutineScope.launch {
+                    pagerState.animateScrollToPage(1)
                 }
             }
-        } else {
-            onNavigateBack()
         }
     }
 }
